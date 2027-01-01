@@ -47,8 +47,9 @@ export class Sun {
     this._spaceLight = this.light.color.clone();
     this._tint = new THREE.Color();
     this._anchor = new THREE.Vector3();
-    this._right = new THREE.Vector3();
-    this._above = new THREE.Vector3();
+    /** Axes across the shadow box, for culling casters. */
+    this.shadowRight = new THREE.Vector3();
+    this.shadowUp = new THREE.Vector3();
     game.engine.scenePass.sunLight = this.light;
     this._upTmp = new THREE.Vector3();
     this._horizon = new THREE.Color();
@@ -167,6 +168,8 @@ export class Sun {
       const shell = d.hasAtmosphere ? d.atmosphereHeight : 300;
       const low = THREE.MathUtils.clamp(1.15 - ctx.altitude / shell, 0, 1);
       film.auto = low;
+      // Under a black sky the meter reads far too dark; don't chase it.
+      film.most = d.hasAtmosphere ? 3.8 : 0.8;
       // After sunset the ground itself is in the way of the sun.
       const risen = THREE.MathUtils.smoothstep(elevation, -0.1, 0.03);
       this.light.color.lerp(this._tint.copy(this._spaceLight).multiplyScalar(risen), low);
@@ -192,8 +195,38 @@ export class Sun {
         air.uMistSky.value.copy(day.horizon).multiplyScalar(0.7);
       }
     }
+    this._placeDisc(nearPlanet, nearestPos, film.auto);
     /** 0 = deep space/night … 1 = full daylight; Starfield/Nebulas fade on it. */
     this.daylight = ambience;
+  }
+
+  /**
+   * From the ground the sun has to stand where its light comes from, which is
+   * turned by the planet's spin. The disc shrinks away at its true place on
+   * the way down and grows back, at a natural size, in the local sky.
+   */
+  _placeDisc(planet, starPos, low) {
+    const landed = planet && low > 0.5;
+    const size = planet ? Math.abs(low * 2 - 1) : 1;
+    for (const star of [this, ...this.extraStars]) {
+      const home = star === this ? this.position : star.sys.render;
+      const mine = home === starPos;
+      star.disc.visible = star.corona.visible = star.coronaInner.visible = mine || !landed;
+      if (!mine) continue;
+      let scale = Math.max(size, 1e-3);
+      for (const part of [star.disc, star.corona, star.coronaInner]) part.position.copy(home);
+      if (landed) {
+        const eye = this.game.engine.camera.position;
+        const distance = home.distanceTo(eye);
+        for (const part of [star.disc, star.corona, star.coronaInner]) {
+          part.position.copy(eye).addScaledVector(planet.sunDir, distance);
+        }
+        scale *= Math.min(1, (distance * 0.02) / SUN_RADIUS);
+      }
+      star.disc.scale.setScalar(scale);
+      star.corona.scale.setScalar(SUN_RADIUS * 3.4 * scale);
+      star.coronaInner.scale.setScalar(SUN_RADIUS * 1.9 * scale);
+    }
   }
 
   /**
@@ -217,16 +250,16 @@ export class Sun {
     const anchor = this._anchor.copy(walking ? this.game.onfoot.avatar.position : player.position);
     const texel = (half * 2) / shadow.mapSize.x;
     const dir = this._sunDir;
-    this._right.set(0, 1, 0).cross(dir);
-    if (this._right.lengthSq() < 1e-6) this._right.set(1, 0, 0);
-    this._right.normalize();
-    this._above.crossVectors(dir, this._right);
+    this.shadowRight.set(0, 1, 0).cross(dir);
+    if (this.shadowRight.lengthSq() < 1e-6) this.shadowRight.set(1, 0, 0);
+    this.shadowRight.normalize();
+    this.shadowUp.crossVectors(dir, this.shadowRight);
     const target = this.light.target.position.copy(anchor);
     const planet = this.game.universe?.playerContext?.planet;
     if (planet) {
       // The grid is fixed to the planet; world space shifts under the player.
       target.sub(planet.group.position);
-      for (const axis of [this._right, this._above]) {
+      for (const axis of [this.shadowRight, this.shadowUp]) {
         const along = target.dot(axis);
         target.addScaledVector(axis, Math.round(along / texel) * texel - along);
       }

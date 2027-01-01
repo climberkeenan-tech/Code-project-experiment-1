@@ -252,6 +252,8 @@ export class AsteroidField {
   }
 
   update(dt) {
+    // A bright sky hides the belt, as it does the stars.
+    this.group.visible = (this.game.sun?.daylight ?? 0) < 0.6;
     // Tumble: every rock spins in place (playtest: "the space rocks aren't
     // moving"). Amortized — a third of the field per frame, and only while
     // the player is close enough to watch — keeps hundreds of rocks cheap.

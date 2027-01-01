@@ -97,8 +97,8 @@ const SPLAT = /* glsl */ `
   // --- Layer weights (groundMix.js mirrors these; change both) ---
   float slope = 1.0 - clamp(dot(tGeoN, tUp), 0.0, 1.0);
   float slopeN = slope + (tPatch - 0.5) * 0.10;
-  float wRock = smoothstep(0.17, 0.32, slopeN);
-  float wGravel = smoothstep(0.09, 0.2, slopeN) * (1.0 - wRock);
+  float wRock = smoothstep(0.2, 0.34, slopeN);
+  float wGravel = smoothstep(0.14, 0.26, slopeN) * (1.0 - wRock);
   float wSnow = smoothstep(0.25, 0.75, vBiome.y + (tPatch - 0.5) * 0.5) * (1.0 - smoothstep(0.22, 0.4, slopeN));
   float wSand = smoothstep(0.3, 0.7, vBiome.z + (tN1 - 0.5) * 0.3);
   float wLitter = smoothstep(0.3, 0.7, vBiome.x + (tPatch - 0.5) * 0.9);
@@ -146,13 +146,15 @@ const SPLAT = /* glsl */ `
     vec3 mean = uLayerMean[i];
     vec3 detail = clamp(s.albedo.rgb / mean, 0.0, 3.2);
     vec3 natural = mean;
-    if (i == 0) natural = mix(vec3(0.155, 0.178, 0.058), vec3(0.225, 0.205, 0.088), smoothstep(0.35, 0.7, tN2));
-    if (i == 1) natural = mix(vec3(0.088, 0.058, 0.030), vec3(0.125, 0.082, 0.042), tN2);
+    if (i == 0) natural = mix(vec3(0.112, 0.160, 0.042), vec3(0.205, 0.200, 0.078), smoothstep(0.42, 0.78, tN2));
+    if (i == 1) natural = mix(vec3(0.118, 0.072, 0.034), vec3(0.165, 0.105, 0.050), tN2);
+    if (i == 2) natural = mix(vec3(0.105, 0.078, 0.048), vec3(0.150, 0.115, 0.072), tN2);
+    if (i == 3) natural = vec3(0.150, 0.125, 0.092);
     if (i == 4) natural = mix(vec3(0.17, 0.155, 0.135), vec3(0.25, 0.225, 0.19), tN3);
     if (i == 5) natural = vec3(0.42, 0.34, 0.22);
     if (i == 6) natural = vec3(0.74, 0.77, 0.82);
     // Snow and sand keep their colour on every world; rock leans on the palette.
-    float own = i == 6 ? max(uNatural, 0.55) : uNatural;
+    float own = i == 6 ? max(uNatural, 0.55) : i == 1 ? min(uNatural * 1.3, 1.0) : uNatural;
     vec3 tint = mix(vColor, natural, own * (1.0 - 0.35 * smoothstep(600.0, 5000.0, tDist)));
     tAlbedo += detail * tint * hw;
     tBump += s.bump * hw * (i == 6 ? 0.7 : i == 4 ? 1.35 : 1.0);

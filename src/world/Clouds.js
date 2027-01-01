@@ -3,11 +3,12 @@ import * as THREE from 'three';
 /**
  * Procedural cloud shell.
  *
- * A translucent sphere slightly above the surface whose alpha comes from
- * 4-octave simplex fBm evaluated on the (slowly rotating) shell direction.
- * Clouds are lit by the planet's sun direction with a soft wrap term, fade
- * at the silhouette so the shell edge never reads as a hard ring, and are
- * double-sided so they read correctly from under the deck.
+ * A translucent sphere slightly above the surface whose thickness comes from
+ * simplex fBm on the (slowly rotating) shell direction, bent by a second
+ * noise so the banks billow. Comparing the thickness with that a little way
+ * towards the sun lights one side of every bank and shades the other, and
+ * thin edges in front of the sun glow. Fine detail is added only where the
+ * camera is close enough to see it.
  */
 
 // Compact 3D simplex noise (Ashima Arts / Ian McEwan, public domain).
@@ -87,49 +88,81 @@ const FRAG = /* glsl */ `
   varying vec3 vObjDir;
   varying vec3 vWorldPos;
   varying vec3 vWorldNormal;
+  uniform vec3 uSunLocal;
+
+  // The large shapes only; cheap enough to sample twice for lighting.
+  float bulk(vec3 p) {
+    return (snoise(p) * 0.5 + snoise(p * 2.15) * 0.25) * 0.5 + 0.5;
+  }
+  float thickness(vec3 p, float fine) {
+    vec3 bend = vec3(snoise(p * 1.7 + 11.3), snoise(p * 1.7 - 7.1), snoise(p * 1.7 + 29.7));
+    p += bend * 0.10;
+    float n = 0.0, amp = 0.5, freq = 3.4;
+    for (int i = 0; i < CLOUD_OCTAVES; i++) {
+      float keep = smoothstep(2.0, 5.0, fine / freq);
+      if (keep <= 0.0) break;
+      float s = snoise(p);
+      // Rounded billows in the details, soft drifts in the large shapes.
+      n += (i > 1 ? 0.55 - abs(s) * 1.25 : s) * amp * keep;
+      p = p * 2.15 + 3.7;
+      freq *= 2.15;
+      amp *= 0.52;
+    }
+    return n * 0.5 + 0.5;
+  }
 
   void main() {
     #include <logdepthbuf_fragment>
 
-    // 4-octave fBm on the shell direction, drifting slowly.
-    vec3 p = vObjDir * 3.4 + vec3(uTime * 0.5, 0.0, uTime * 0.3);
-    float n = 0.0;
-    float amp = 0.5;
-    for (int i = 0; i < 4; i++) {
-      n += snoise(p) * amp;
-      p *= 2.15;
-      amp *= 0.5;
-    }
-    n = n * 0.5 + 0.5;
+    vec3 drift = vec3(uTime * 0.5, 0.0, uTime * 0.3);
+    vec3 dir = normalize(vObjDir);
+    vec3 p = dir * 3.4 + drift;
+    // Smallest wave worth drawing at this distance.
+    float fine = 1.0 / max(length(dFdx(dir)) + length(dFdy(dir)), 1e-7);
+    float here = thickness(p, fine);
+    float cover = 1.0 - uCoverage;
+    float body = smoothstep(cover, cover + 0.3, here);
+    float alpha = smoothstep(0.0, 0.42, body);
 
-    float threshold = 1.0 - uCoverage;
-    float alpha = smoothstep(threshold, threshold + 0.22, n);
+    // Denser towards the sun means this side is in the bank's own shade.
+    vec3 side = uSunLocal - dir * dot(uSunLocal, dir);
+    float ahead = bulk(p + side * 0.10) - bulk(p);
+    float shade = clamp(0.72 - ahead * 1.9 - body * 0.30, 0.16, 1.0);
 
-    // Sun lighting with soft wrap; night clouds go dark.
-    float light = clamp(dot(vWorldNormal, uSunDir) * 0.6 + 0.45, 0.03, 1.0);
+    vec3 viewDir = normalize(vWorldPos - cameraPosition);
+    float sunUp = dot(vWorldNormal, uSunDir);
+    float glow = pow(max(dot(viewDir, uSunDir), 0.0), 9.0) * (1.0 - body) * 1.6;
+    float day = smoothstep(-0.16, 0.22, sunUp);
+    vec3 sunlight = mix(vec3(1.0, 0.46, 0.2), vec3(1.0, 0.97, 0.92), smoothstep(-0.05, 0.38, sunUp));
+    vec3 skylight = vec3(0.24, 0.31, 0.42);
+    vec3 color = uColor * day * (sunlight * (shade + glow) + skylight * (1.0 - 0.5 * body)) + uColor * 0.012;
 
     // Fade at the silhouette so the shell edge doesn't draw a hard ring.
-    vec3 viewDir = normalize(cameraPosition - vWorldPos);
     float rim = abs(dot(viewDir, vWorldNormal));
-    alpha *= smoothstep(0.06, 0.35, rim);
+    alpha *= smoothstep(0.05, 0.32, rim);
 
-    gl_FragColor = vec4(uColor * light * 0.85, alpha * 0.7); // softened per playtest
+    gl_FragColor = vec4(color * 0.82, alpha * 0.9);
   }
 `;
+
+const UP = new THREE.Vector3(0, 1, 0);
 
 export class Clouds {
   /**
    * @param {import('./PlanetDescriptor.js').PlanetDescriptor} descriptor
    * @param {THREE.Vector3} sunDirUniformTarget shared live planet→sun vector
+   * @param {boolean} [mobile] draw less fine detail
    */
-  constructor(descriptor, sunDirUniformTarget) {
+  constructor(descriptor, sunDirUniformTarget, mobile = false) {
     const radius = descriptor.radius * 1.035 + descriptor.relief;
     this.speed = descriptor.clouds.speed;
 
     this.material = new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FRAG,
+      defines: { CLOUD_OCTAVES: mobile ? 5 : 7 },
       uniforms: {
+        uSunLocal: { value: new THREE.Vector3() },
         uSunDir: { value: sunDirUniformTarget },
         uColor: { value: descriptor.clouds.color },
         uCoverage: { value: descriptor.clouds.coverage },
@@ -148,5 +181,8 @@ export class Clouds {
     this.material.uniforms.uTime.value = elapsed * this.speed;
     // Physical drift: the whole deck slowly rotates around the planet.
     this.mesh.rotation.y += this.speed * 0.6 * dt;
+    // The sun as the turning shell sees it.
+    const { uSunLocal, uSunDir } = this.material.uniforms;
+    uSunLocal.value.copy(uSunDir.value).applyAxisAngle(UP, -this.mesh.rotation.y);
   }
 }

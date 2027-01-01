@@ -45,8 +45,8 @@ export function groundMix(planet, local, dir, height, slope, out) {
   const n2 = valueNoise(local.x * 0.047 + 19, local.y * 0.047 + 19, local.z * 0.047 + 19);
   const patch = n1 * 0.45 + n2 * 0.55;
   const s = slope + (patch - 0.5) * 0.1;
-  const rock = smoothstep(0.17, 0.32, s);
-  const gravel = smoothstep(0.09, 0.2, s) * (1 - rock);
+  const rock = smoothstep(0.2, 0.34, s);
+  const gravel = smoothstep(0.14, 0.26, s) * (1 - rock);
   const snow = smoothstep(0.25, 0.75, _biome.y + (patch - 0.5) * 0.5) * (1 - smoothstep(0.22, 0.4, s));
   let rest = 1 - snow;
   out.snow = snow;

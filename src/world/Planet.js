@@ -116,7 +116,7 @@ export class Planet {
       this.atmosphere = new Atmosphere(descriptor, this.group.position, this.sunDir);
       this.group.add(this.atmosphere.mesh);
       if (descriptor.clouds) {
-        this.clouds = new Clouds(descriptor, this.sunDir);
+        this.clouds = new Clouds(descriptor, this.sunDir, game.engine.isMobile);
         this.group.add(this.clouds.mesh);
       }
     }

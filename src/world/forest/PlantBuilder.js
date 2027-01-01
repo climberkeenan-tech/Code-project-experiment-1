@@ -137,9 +137,11 @@ function trunkPath(height, rings, wander, rand) {
 /**
  * Fir / spruce. `crown` is where living branches start (0 = ground, as on a
  * lone tree; 0.45 = tall bare trunk, as in dense forest).
- * @param {{ seed: number, height: number, crown: number, reach?: number, dead?: boolean, detail: 0|1 }} o
+ * @param {{ seed: number, height: number, crown: number, reach?: number, dead?: boolean, detail: 0|1,
+ *   whorls?: number, boughs?: number, fill?: number }} o whorls of boughs up
+ *   the trunk; fill is the chance of hanging twigs under each
  */
-export function buildConifer({ seed, height, crown, reach = 0.17, dead = false, detail }) {
+export function buildConifer({ seed, height, crown, reach = 0.17, dead = false, detail, whorls, boughs, fill = 0.62 }) {
   const rand = seeded(seed);
   const wood = new Mesher();
   const leaf = new Mesher();
@@ -187,13 +189,13 @@ export function buildConifer({ seed, height, crown, reach = 0.17, dead = false, 
     return 0.42 + 0.58 * Math.min(1, out * 1.5 + 0.35 * ((p.y - crownY) / crownH));
   };
 
-  const spacing = Math.max(0.2, crownH / (near ? 21 : 11));
+  const spacing = crownH / (whorls ?? (near ? 21 : 11));
   let turn = rand() * 6.28;
   for (let y = crownY; y < height - 0.1; y += spacing * (0.8 + rand() * 0.4)) {
     const t = (y - crownY) / crownH;
     // Longest about a fifth of the way up; lower, shaded boughs are thinner.
     const profile = Math.min(1, 0.62 + t * 2.0) * (1 - t) ** 0.82 + 0.05;
-    const count = near ? 5 + Math.round(rand() * 1.5) : 4;
+    const count = boughs ?? (near ? 5 + Math.round(rand() * 1.5) : 4);
     turn += 0.9;
     for (let k = 0; k < count; k++) {
       const ang = turn + (k / count) * 6.283 + (rand() - 0.5) * 0.6;
@@ -213,7 +215,7 @@ export function buildConifer({ seed, height, crown, reach = 0.17, dead = false, 
         fold: 0.42, droop, normalAt, shade: shadeAt,
       });
       // Hanging twigs under the bough close the gaps seen from the side.
-      if (rand() < (near ? 0.62 : 0.4)) {
+      if (rand() < (near ? fill : fill * 0.65)) {
         leaf.card({
           base, dir, face: UP.clone().applyAxisAngle(dir, 1.35 + rand() * 0.4), length: length * 0.92,
           width: width * 0.72, cell: (cell + 1) % 3, cells: 4, segments: near ? 2 : 1,

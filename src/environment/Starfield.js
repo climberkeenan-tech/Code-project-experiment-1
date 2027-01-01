@@ -32,7 +32,7 @@ const VERT = /* glsl */ `
       + 0.08 * sin(uTime * 3.3 + aPhase * 29.0);
     // Stars are invisible from inside a daylit atmosphere — a starry noon
     // sky over the forest was the biggest "space game" tell on the ground.
-    vAlpha = tw * (1.0 - uDaylight * 0.97);
+    vAlpha = tw * clamp(1.0 - uDaylight * 1.15, 0.0, 1.0);
 
     vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mvPosition;

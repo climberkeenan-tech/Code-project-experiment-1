@@ -188,15 +188,31 @@ await page.evaluate(() => {
       if (this.eye) {
         g.engine.camera.position.addScaledVector(g.onfoot.avatar.up, this.eye - 1.75);
         g.engine.camera.updateMatrixWorld();
+        g.vegetation.cullNow();
       }
+      const { info } = g.engine.renderer;
+      info.autoReset = false;
+      info.reset();
       const t0 = performance.now();
       g.engine.filmPass.resetExposure();
       g.engine.composer.render();
       const gl = g.engine.renderer.getContext();
       gl.finish();
-      const info = g.engine.renderer.info.render;
+      const total = info.render.triangles;
+      info.autoReset = true;
+      const plants = {};
+      for (const layer of g.vegetation.active?.layers ?? []) {
+        for (const pool of layer.pools) {
+          for (const [view, key] of [[pool.view, layer.name], [pool.shade, `${layer.name}-shadow`]]) {
+            if (!view || !layer._visible) continue;
+            const tris = view.meshes.reduce((n, m) => n + m.geometry.index.count / 3, 0) * view.count;
+            plants[key] = Math.round((plants[key] ?? 0) + tris / 1000);
+          }
+        }
+      }
+      console.log(`[shots] plant triangles in thousands ${JSON.stringify(plants)}, whole frame ${Math.round(total / 1000)}`);
       const data = g.engine.canvas.toDataURL('image/png');
-      console.log(`[shots] render ${(performance.now() - t0).toFixed(0)} ms, last-pass calls ${info.calls}`);
+      console.log(`[shots] render ${(performance.now() - t0).toFixed(0)} ms, draw calls ${info.render.calls}`);
       return data;
     },
   };

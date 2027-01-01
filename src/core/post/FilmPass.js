@@ -83,6 +83,8 @@ export class FilmPass extends Pass {
     super();
     /** 0 fixed exposure … 1 fully adapting. */
     this.auto = 0;
+    /** The most the exposure may open up. */
+    this.most = 3.8;
     this._fresh = true;
     const small = (size, mips) => new THREE.WebGLRenderTarget(size, size, {
       type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: mips,
@@ -93,7 +95,7 @@ export class FilmPass extends Pass {
     this._meter = quad(METER_FRAG, { tScene: { value: null } });
     this._adapt = quad(ADAPT_FRAG, {
       tMeter: { value: this._meterTarget.texture }, tBefore: { value: null }, uRate: { value: 1 },
-      uBase: { value: 1.1 }, uAuto: { value: 0 }, uRange: { value: new THREE.Vector3(0.155, 0.75, 3.6) },
+      uBase: { value: 1.1 }, uAuto: { value: 0 }, uRange: { value: new THREE.Vector3(0.19, 0.8, 3.8) },
     });
     this._film = quad(FILM_FRAG, {
       tDiffuse: { value: null }, tExposure: { value: null }, uTexel: { value: new THREE.Vector2() },
@@ -119,6 +121,7 @@ export class FilmPass extends Pass {
     const a = this._adapt.material.uniforms;
     a.tBefore.value = before.texture;
     a.uAuto.value = this.auto;
+    a.uRange.value.z = this.most;
     a.uRate.value = this._fresh ? 1 : 1 - Math.exp(-Math.min(deltaTime, 0.1) * 1.7);
     this._fresh = false;
     renderer.setRenderTarget(now);

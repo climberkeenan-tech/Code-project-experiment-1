@@ -22,15 +22,15 @@ import { ScatterLayer } from './ScatterLayer.js';
 /** Distances in metres, and blade counts. */
 const TIERS = {
   desktop: {
-    tree: [46, 60, 140, 175, 950], cover: 58, props: 150,
+    tree: [46, 60, 140, 175, 950], cover: 58, coverShade: 26, props: 150, litter: 42,
     grass: [
-      { tile: 6, pitch: 1, blades: 100, segments: 4, width: 0.012, fade: [0, 0, 9, 15] },
-      { tile: 12, pitch: 2, blades: 130, segments: 2, width: 0.024, fade: [8, 14, 32, 44] },
-      { tile: 24, pitch: 4, blades: 110, segments: 1, width: 0.065, fade: [30, 42, 88, 118] },
+      { tile: 6, pitch: 1, blades: 150, segments: 3, width: 0.013, fade: [0, 0, 9, 15] },
+      { tile: 12, pitch: 2, blades: 250, segments: 2, width: 0.022, fade: [8, 14, 32, 44] },
+      { tile: 24, pitch: 4, blades: 230, segments: 1, width: 0.055, fade: [30, 42, 88, 118] },
     ],
   },
   mobile: {
-    tree: [26, 34, 85, 105, 520], cover: 32, props: 90,
+    tree: [26, 34, 85, 105, 520], cover: 32, coverShade: 14, props: 90, litter: 22,
     grass: [
       { tile: 6, pitch: 1, blades: 56, segments: 2, width: 0.017, fade: [0, 0, 7, 11] },
       { tile: 12, pitch: 2, blades: 64, segments: 1, width: 0.038, fade: [6, 10, 24, 34] },
@@ -40,9 +40,9 @@ const TIERS = {
 
 /** Tree models shared by every world: [id, builder, options]. */
 const TREES = [
-  { id: 'firTall', kind: 'conifer', height: 21, crown: 0.42, seed: 11 },
-  { id: 'firMid', kind: 'conifer', height: 17, crown: 0.28, seed: 23, reach: 0.18 },
-  { id: 'firOpen', kind: 'conifer', height: 13, crown: 0.07, seed: 37, reach: 0.21 },
+  { id: 'firTall', kind: 'conifer', height: 21, crown: 0.42, seed: 11, whorls: 24 },
+  { id: 'firMid', kind: 'conifer', height: 17, crown: 0.28, seed: 23, reach: 0.18, whorls: 25 },
+  { id: 'firOpen', kind: 'conifer', height: 13, crown: 0.07, seed: 37, reach: 0.2, whorls: 29, fill: 1 },
   { id: 'broadTall', kind: 'broad', height: 15, crown: 0.34, seed: 5, spread: 0.3 },
   { id: 'broadWide', kind: 'broad', height: 11, crown: 0.24, seed: 17, spread: 0.42 },
   { id: 'dead', kind: 'dead', height: 14, crown: 0, seed: 71 },
@@ -51,7 +51,8 @@ const TREE_INDEX = Object.fromEntries(TREES.map((t, i) => [t.id, i]));
 
 /**
  * What each archetype grows. `trees` weights apply in forest, `open` outside
- * it; densities are the chance that one 5 m slot holds a tree.
+ * it; densities are the chance that one 5 m slot holds a tree. `scrub` is the
+ * tint of the dry tufts that stand in for greenery. `props` count per tile.
  */
 const WORLDS = {
   terran: {
@@ -69,13 +70,19 @@ const WORLDS = {
     trees: { firMid: 50, firOpen: 38, dead: 12 }, open: { firMid: 40, firOpen: 45, dead: 15 },
   },
   volcanic: { forest: 0.03, meadow: 0.02, green: 0, trees: { dead: 1 }, open: { dead: 1 } },
-  desert: { forest: 0, meadow: 0, green: 0, props: { boulder: 0.9, quiver: 1.1, snag: 0.35 } },
-  rocky: { forest: 0, meadow: 0, green: 0, props: { moonrock: 2.2, moonrock2: 1.6 } },
+  desert: {
+    forest: 0, meadow: 0, green: 0, scrub: [1.25, 1.0, 0.62],
+    props: { boulder: 2.2, stones: 3, quiver: 0.9, snag: 0.3, stick: 1.2 },
+  },
+  rocky: { forest: 0, meadow: 0, green: 0, props: { moonrock: 5, moonrock2: 6 } },
 };
-WORLDS.terran.props = { rocks: 1.5, stones: 2.4, log: 0.35, stump: 0.3 };
-WORLDS.ocean.props = { rocks: 1.6, stones: 2.4, log: 0.4 };
-WORLDS.ice.props = { rocks: 1.5, boulder: 0.5, log: 0.15 };
-WORLDS.volcanic.props = { boulder: 1.8, moonrock: 1.4 };
+WORLDS.terran.props = { rocks: 1.5, stones: 2.6, log: 0.4, stump: 0.32, stick: 5 };
+WORLDS.ocean.props = { rocks: 1.6, stones: 2.6, log: 0.4, stick: 4 };
+WORLDS.ice.props = { rocks: 1.5, boulder: 0.6, log: 0.15, stones: 2 };
+WORLDS.volcanic.props = { boulder: 3.2, moonrock: 2.6, stones: 3 };
+
+/** Props too small to be seen from afar or to cast a shadow worth drawing. */
+const SMALL = new Set(['stones', 'stick']);
 
 const UP = new THREE.Vector3(0, 1, 0);
 const TREE_TILE = 42;
@@ -91,6 +98,9 @@ const _spin = new THREE.Quaternion();
 const _scale = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _mix = {};
+const _frustum = new THREE.Frustum();
+const _screen = new Float32Array(16);
+const _shadows = new Float32Array(16);
 
 /** Plant models and materials, built once per page and reused by all planets. */
 let kit = null;
@@ -113,7 +123,9 @@ function buildKit(engine) {
       },
     };
     const material = createPlantMaterial(o);
-    return { geometry, material, depthMaterial: extra.shadow === false ? undefined : createPlantDepthMaterial(material, o) };
+    const depthMaterial = extra.shadow === false ? undefined
+      : createPlantDepthMaterial(material, { ...o, fade: extra.shadowFade ?? fade });
+    return { geometry, material, depthMaterial };
   };
 
   const trees = TREES.map((t) => {
@@ -122,11 +134,11 @@ function buildKit(engine) {
     if (!sheets[barkSheet] || (leafSheet && !sheets[leafSheet])) return null;
     const build = (detail) => (t.kind === 'broad'
       ? buildBroadleaf({ ...t, detail })
-      : buildConifer({ ...t, detail, dead: t.kind === 'dead' }));
+      : buildConifer({ ...t, detail, whorls: t.whorls && Math.round(t.whorls / (detail + 1)), dead: t.kind === 'dead' }));
     const bend = { sway: t.height * 0.011, height: t.height };
     const level = (detail, fade) => {
       const geo = build(detail);
-      const opts = { bend, detail: detail === 0 };
+      const opts = { bend, detail: detail === 0, shadow: detail === 1, shadowFade: [0, 0, fade[2], fade[3]] };
       const parts = [part(geo.bark, barkSheet, 'bark', fade, opts)];
       if (geo.leaf) {
         parts.push(part(geo.leaf, leafSheet, 'leaf', fade, {
@@ -160,8 +172,8 @@ function buildKit(engine) {
     })]);
   }
   if (sheets.fir && sheets.bark_fir) {
-    cover.sapling = [41, 52].map((seed) => {
-      const geo = buildConifer({ seed, height: 2.6, crown: 0.04, reach: 0.26, detail: 1 });
+    cover.sapling = [41, 52, 63].map((seed) => {
+      const geo = buildConifer({ seed, height: 2.6, crown: 0.05, reach: 0.3, detail: 1, whorls: 13, boughs: 6 });
       const o = { shrink: true, bend: { sway: 0.05, flutter: 0.01, height: 2.6 } };
       return [part(geo.bark, 'bark_fir', 'bark', coverFade, o), part(geo.leaf, 'fir', 'leaf', coverFade, { ...o, through: [0.9, 1.1, 0.4] })];
     });
@@ -174,14 +186,15 @@ function buildKit(engine) {
   }
 
   const props = {};
-  const propFade = [0, 0, tier.props * 0.8, tier.props];
   for (const [name, meshes] of assets.props) {
+    const reach = SMALL.has(name) ? tier.litter : tier.props;
+    const propFade = [0, 0, reach * 0.8, reach];
     // moonrock2 ships its own LOD chain; the other files hold variants.
     props[name] = (name === 'moonrock2' ? meshes.slice(0, 1) : meshes).map((mesh) => {
       const o = { kind: 'solid', fade: propFade, shrink: true, params: { map: mesh.map, normalMap: mesh.normalMap, roughness: 0.92 } };
       if (name === 'quiver') o.params.side = THREE.DoubleSide;
       const material = createPlantMaterial(o);
-      return { size: mesh.geometry.boundingBox.getSize(new THREE.Vector3()), parts: [{ geometry: mesh.geometry, material, depthMaterial: createPlantDepthMaterial(material, o) }] };
+      return { size: mesh.geometry.boundingBox.getSize(new THREE.Vector3()), parts: [{ geometry: mesh.geometry, material, depthMaterial: SMALL.has(name) ? undefined : createPlantDepthMaterial(material, o) }] };
     });
   }
 
@@ -280,7 +293,7 @@ class PlanetVegetation {
     if (world.green) {
       kit.grass.forEach((g) => this._layer('grass', {
         variants: [[{ geometry: g.geometry, material: g.material }]], tileSize: g.tile, radius: g.fade[3],
-        ceiling: 140, capacity: 2048, generate: (tile, emit) => this._growGrass(g, tile, emit),
+        range: [0, g.fade[3]], ceiling: 140, capacity: 1024, generate: (tile, emit) => this._growGrass(g, tile, emit),
       }));
     }
     if (hasAir && world.trees) {
@@ -295,10 +308,11 @@ class PlanetVegetation {
             if (level === 0) tile.collide(t.pos, t.trunk);
           }
         };
-        this.trunks = this._layer('trees', { ...shared, variants: present.map((t) => t.near), radius: tier.tree[1], castShadow: true, ceiling: 500, generate: near(0) });
-        this._layer('trees', { ...shared, variants: present.map((t) => t.far), radius: tier.tree[3], castShadow: true, ceiling: 900, capacity: 512, generate: near(1) });
+        this.trunks = this._layer('trees', { ...shared, variants: present.map((t) => t.near), radius: tier.tree[1], ceiling: 500, generate: near(0) });
+        // The simpler model casts the shadows for both, right up to the viewer.
+        this._layer('trees', { ...shared, variants: present.map((t) => t.far), radius: tier.tree[3], range: [tier.tree[0], tier.tree[3]], castShadow: true, ceiling: 900, capacity: 512, generate: near(1) });
         this._layer('trees', {
-          ...shared, variants: [kit.impostor], radius: tier.tree[4], capacity: 16384, ceiling: 2600, receiveShadow: false,
+          ...shared, variants: [kit.impostor], radius: tier.tree[4], range: [tier.tree[2], tier.tree[4]], capacity: 8192, ceiling: 2600, receiveShadow: false,
           generate: (tile, emit) => {
             for (const t of this._treesOf(tile)) {
               const model = kit.trees[t.type];
@@ -311,8 +325,10 @@ class PlanetVegetation {
         });
       }
     }
-    if (world.green) this._buildCover();
-    this._buildProps();
+    if (world.green || world.scrub) this._buildCover();
+    const props = Object.entries(world.props ?? {}).filter(([name]) => kit.props[name]);
+    this.solids = this._buildProps(props.filter(([name]) => !SMALL.has(name)), tier.props, 260);
+    this._buildProps(props.filter(([name]) => SMALL.has(name)), tier.litter, 90);
   }
 
   /** Is this spot clear of water, towns and cliffs? */
@@ -401,13 +417,13 @@ class PlanetVegetation {
         // Lush in the open, shorter and darker beneath the trees.
         const shade = _mix.forest;
         const tall = (0.2 + 0.34 * _mix.patch + 0.1 * vary) * (1 - 0.35 * shade) * (1 - 0.45 * h01);
-        const dry = Math.min(1, Math.max(0, _mix.broad * 1.5 - 0.5 + h01 * 0.5)) * (1 - shade * 0.7);
+        const dry = Math.min(1, Math.max(0, _mix.broad * 1.5 - 0.62 + h01 * 0.5)) * (1 - shade * 0.7);
         _q.setFromUnitVectors(UP, _normal);
         _spin.setFromAxisAngle(_normal, turn + 0.1);
         _q.premultiply(_spin);
         _m.compose(_pos, _q, _scale.set(pitch / g.pitch, tall, pitch / g.pitch));
         emit(0, _m,
-          0.105 + 0.13 * dry, 0.16 + 0.065 * dry - 0.02 * shade, 0.032 + 0.03 * dry,
+          0.115 + 0.15 * dry, 0.205 + 0.05 * dry - 0.03 * shade, 0.036 + 0.034 * dry,
           Math.min(1.15, cover));
       }
     }
@@ -424,7 +440,7 @@ class PlanetVegetation {
     const find = (kind) => order.find((o) => o.kind === kind);
     const n = 6;
     this._layer('cover', {
-      variants, tileSize: 12, radius: kit.tier.cover, castShadow: true, ceiling: 120,
+      variants, tileSize: 12, radius: kit.tier.cover, castShadow: true, shadowRadius: kit.tier.coverShade, ceiling: 120,
       generate: (tile, emit) => {
         sampleGrid(this.planet, tile, n, this._grid);
         const place = (kind, chance, scaleMin, scaleMax, test) => {
@@ -443,12 +459,17 @@ class PlanetVegetation {
           if (slope > 0.24) return;
           groundMix(this.planet, _pos, _dir, height, slope, _mix);
           if (roll > chance * test(_mix, height / this.planet.descriptor.relief)) return;
-          _q.setFromUnitVectors(UP, _b.copy(_dir).lerp(_normal, 0.6).normalize());
+          _q.setFromUnitVectors(UP, _b.copy(_dir).lerp(_normal, kind === 'sapling' ? 0 : 0.6).normalize());
           _spin.setFromAxisAngle(_b, yaw);
           _q.premultiply(_spin);
           const s = scaleMin + (scaleMax - scaleMin) * size;
           _m.compose(_pos, _q, _scale.set(s, s * (0.9 + 0.2 * which), s));
           const lum = 0.8 + 0.4 * which;
+          const { scrub } = this.world;
+          if (scrub) {
+            emit(entry.first + (kind === 'weed' ? 3 : Math.floor(which * entry.count)), _m, lum * scrub[0], lum * scrub[1], lum * scrub[2], 1);
+            return;
+          }
           const index = kind === 'weed'
             // Nettles and seed heads in shade, flowers and dry stems in the open.
             ? (_mix.forest > 0.4 ? [0, 1, 2, 0, 6][Math.floor(which * 5)] : [2, 3, 4, 5, 6, 7, 4, 5][Math.floor(which * 8)])
@@ -456,31 +477,37 @@ class PlanetVegetation {
           emit(entry.first + index, _m, lum, lum, lum, 1);
         };
         const low = (h) => 1 - smoothstep(0.4, 0.6, h);
-        for (let k = 0; k < 26; k++) {
-          // Ferns grow in drifts, with bare litter between them.
-          place('fern', 1, 0.75, 1.5, (m, h) => smoothstep(0.25, 0.7, m.forest) * smoothstep(0.38, 0.62, m.patch) * (m.litter + m.grass * 0.6) * low(h));
+        const { scrub } = this.world;
+        if (scrub) {
+          for (let k = 0; k < 9; k++) place('weed', 1, 0.35, 1.0, (m) => smoothstep(0.5, 0.72, m.patch) * (1 - m.rock));
+          for (let k = 0; k < 2; k++) place('bush', 0.3, 0.3, 0.8, (m) => smoothstep(0.45, 0.65, m.broad) * (1 - m.rock));
+          return;
         }
-        for (let k = 0; k < 10; k++) place('weed', 0.85, 0.6, 1.15, (m, h) => (m.grass + m.soil * 0.6 + m.litter * 0.35) * low(h));
+        for (let k = 0; k < 40; k++) {
+          // Ferns grow in drifts, with bare litter between them.
+          place('fern', 1, 0.7, 1.65, (m, h) => smoothstep(0.15, 0.5, m.forest) * (0.05 + 0.95 * smoothstep(0.42, 0.6, m.patch)) * (m.litter + m.grass * 0.7) * low(h));
+        }
+        for (let k = 0; k < 16; k++) place('weed', 0.9, 0.6, 1.15, (m, h) => (m.grass + m.soil * 0.6 + m.litter * 0.35) * low(h));
         for (let k = 0; k < 2; k++) place('bush', 0.45, 0.65, 1.5, (m, h) => (m.grass + m.litter) * (0.5 + 0.5 * m.forest) * low(h));
-        for (let k = 0; k < 2; k++) place('sapling', 0.42, 0.35, 1.25, (m, h) => smoothstep(0.1, 0.5, m.forest) * low(h));
+        for (let k = 0; k < 2; k++) place('sapling', 0.36, 0.3, 1.3, (m, h) => smoothstep(0.1, 0.5, m.forest) * low(h));
       },
     });
   }
 
-  _buildProps() {
-    const table = Object.entries(this.world.props ?? {}).filter(([name]) => kit.props[name]);
-    if (!table.length) return;
+  /** One layer of rocks or deadwood: [name, how many per 26 m tile][]. */
+  _buildProps(table, radius, ceiling) {
+    if (!table.length) return null;
     const variants = [];
     const firsts = {};
     for (const [name] of table) {
       firsts[name] = variants.length;
       variants.push(...kit.props[name].map((p) => p.parts));
     }
-    const SIZE = { rocks: [0.35, 1.5], stones: [0.18, 0.7], boulder: [0.5, 1.9], moonrock: [0.35, 2.6], moonrock2: [0.3, 2.0], log: [0.9, 1.5], stump: [0.8, 1.3], quiver: [2.2, 4.4], snag: [1.6, 3.2] };
+    const SIZE = { rocks: [0.35, 1.5], stones: [0.18, 0.7], boulder: [0.5, 1.9], moonrock: [0.35, 2.6], moonrock2: [0.3, 2.0], log: [0.9, 1.5], stick: [0.6, 1.5], stump: [0.8, 1.3], quiver: [2.2, 4.4], snag: [1.6, 3.2] };
     const dark = this.planet.descriptor.archetype === 'volcanic' ? 0.32 : 1;
     const n = 8;
-    this.solids = this._layer('props', {
-      variants, tileSize: 26, radius: kit.tier.props, castShadow: true, ceiling: 260,
+    return this._layer('props', {
+      variants, tileSize: 26, radius, castShadow: true, ceiling,
       generate: (tile, emit) => {
         sampleGrid(this.planet, tile, n, this._grid);
         for (const [name, perTile] of table) {
@@ -497,7 +524,7 @@ class PlanetVegetation {
             if (!this._buildable(_pos, height)) continue;
             _dir.copy(_pos).normalize();
             const slope = 1 - _normal.dot(_dir);
-            const wood = name === 'log' || name === 'stump';
+            const wood = name === 'log' || name === 'stump' || name === 'stick';
             if (slope > (wood ? 0.12 : 0.4)) continue;
             if (wood || name === 'quiver') {
               groundMix(this.planet, _pos, _dir, height, slope, _mix);
@@ -512,7 +539,7 @@ class PlanetVegetation {
             _spin.setFromAxisAngle(upright, yaw);
             _q.premultiply(_spin);
             const fit = standing ? s / extent.y : s;
-            const sink = standing ? 0.08 : extent.y * fit * (wood ? 0.14 : 0.24);
+            const sink = standing ? 0.08 : extent.y * fit * (name === 'stick' ? 0.06 : wood ? 0.14 : 0.24);
             _pos.addScaledVector(upright, -sink);
             _m.compose(_pos, _q, _scale.setScalar(fit));
             emit(firsts[name] + which, _m, dark, dark, dark, 1);
@@ -539,7 +566,34 @@ class PlanetVegetation {
       layer.recenter(_pos);
       layer.stream(deadline);
     }
+    this.cull(viewer);
     if (altitude < 40 && this._collidersAt.distanceTo(_pos) > 5) this._gatherColliders(_pos.clone());
+  }
+
+  /** Pick what the camera and the shadow map will see this frame. */
+  cull(viewer) {
+    const { engine, sun } = this.game;
+    const { camera } = engine;
+    camera.updateMatrixWorld();
+    const at = this.planet.group.position;
+    _frustum.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    for (let p = 0; p < 4; p++) { // the sides; distance is handled by range
+      const { normal, constant } = _frustum.planes[p];
+      _screen.set([normal.x, normal.y, normal.z, constant + normal.dot(at)], p * 4);
+    }
+    let shadows = null;
+    if (sun.light.intensity > 0) {
+      shadows = _shadows;
+      const half = sun.light.shadow.camera.right;
+      _a.copy(sun.light.target.position).sub(at);
+      let p = 0;
+      for (const axis of [sun.shadowRight, sun.shadowUp]) {
+        const mid = axis.dot(_a);
+        shadows.set([axis.x, axis.y, axis.z, half - mid, -axis.x, -axis.y, -axis.z, half + mid], p);
+        p += 8;
+      }
+    }
+    for (const layer of this.layers) if (layer._visible) layer.cull(_screen, shadows, viewer);
   }
 
   _gatherColliders(at) {
@@ -587,6 +641,11 @@ export class Vegetation {
 
   get colliders() {
     return this.active?.colliders ?? [];
+  }
+
+  /** Redo the visibility pass after moving the camera outside the game loop. */
+  cullNow() {
+    this.active?.cull(this._viewer.copy(this.game.engine.camera.position).sub(this.active.planet.group.position));
   }
 
   update(dt) {
