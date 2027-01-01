@@ -228,9 +228,14 @@ export class Input {
     } catch { /* refused */ }
   }
 
+  /** Let go of the mouse for a menu; a click on the game takes it back. */
+  freePointer() {
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
   releasePointer() {
     this.lockTarget = null;
-    if (document.pointerLockElement) document.exitPointerLock();
+    this.freePointer();
   }
 
   /** Consume the edge-triggered view toggle. */

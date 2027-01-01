@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { preload, spawnModel, peopleClips } from '../life/LifeAssets.js';
 import { PersonMotion } from '../life/PersonMotion.js';
+import { turnHead } from '../life/turnHead.js';
 
 /**
  * The player's body on foot: a suited explorer that walks, runs, leaps, swims
@@ -11,9 +12,7 @@ import { PersonMotion } from '../life/PersonMotion.js';
 const _up = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _m = new THREE.Matrix4();
-const _q = new THREE.Quaternion();
 const _tilt = new THREE.Quaternion();
-const _parent = new THREE.Quaternion();
 const _axis = new THREE.Vector3();
 const X = new THREE.Vector3(1, 0, 0);
 const Z = new THREE.Vector3(0, 0, 1);
@@ -77,7 +76,7 @@ export class Explorer {
   update(dt, s) {
     if (!this.person) this._spawn();
     if (!this.person) return;
-    const { root, bones } = this.person;
+    const { root } = this.person;
     root.visible = s.visible;
     const ease = (rate) => 1 - Math.exp(-dt * rate);
     const speed = s.velocity.length();
@@ -115,14 +114,7 @@ export class Explorer {
     let yaw = Math.atan2(_right.crossVectors(this.facing, _axis).dot(_up), this.facing.dot(_axis));
     if (Math.abs(yaw) > 2.2) yaw = 0;
     this._look += (THREE.MathUtils.clamp(yaw, -1.0, 1.0) * (1 - this._swim) - this._look) * ease(7);
-    root.updateMatrixWorld(true);
-    for (const [name, share] of [['Bip01_Spine2', 0.2], ['Bip01_Neck', 0.35], ['Bip01_Head', 0.45]]) {
-      const bone = bones[name];
-      bone.parent.getWorldQuaternion(_parent);
-      _axis.copy(_up).applyQuaternion(_q.copy(_parent).invert());
-      bone.quaternion.premultiply(_q.setFromAxisAngle(_axis, this._look * share));
-      bone.updateMatrixWorld(true);
-    }
+    turnHead(this.person, _up, this._look);
   }
 
   hide() {

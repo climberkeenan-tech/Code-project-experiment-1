@@ -12,10 +12,13 @@
  *     [--run <seconds>] [--sprint]   the explorer runs forward first
  *     [--herd <metres>]              the nearest herd grazes that far ahead
  *     [--first]                      first-person view
+ *     [--town <n>] [--at x,z,lookX,lookZ] [--cam x,y,z,lookX,lookY,lookZ]
+ *                                    for the site "town": which one, where the
+ *                                    explorer stands, or a free camera (metres)
  *
  * View syntax: site[:sunElevationDeg[:pitchDeg[:yawDeg[:eyeHeight]]]]
  * Sites: forest, meadow, shore, mountain, cliff, desert, ice, volcanic,
- * rocky. Yaw 0 faces 60 degrees off the sun; 60 faces straight at it.
+ * rocky, town. Yaw 0 faces 60 degrees off the sun; 60 faces straight at it.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -33,6 +36,7 @@ const [width, height] = opt('size', '1280x720').split('x').map(Number);
 const mobile = args.includes('--mobile');
 const run = Number(opt('run', '0'));
 const herd = Number(opt('herd', '0'));
+const town = { n: Number(opt('town', '0')), at: opt('at', '20,-3,0,4').split(',').map(Number), cam: opt('cam', null)?.split(',').map(Number) ?? null };
 mkdirSync(outDir, { recursive: true });
 
 const browser = await chromium.launch({
@@ -88,8 +92,11 @@ await page.evaluate(() => {
   };
 
   window.__shots = {
-    async site(kind) {
-      const planet = ARCH[kind]
+    async site(kind, town) {
+      this.townView = kind === 'town' ? town : null;
+      const site = this.townView && g.settlements.sites[town.n];
+      this.town = site;
+      const planet = site ? site.planet : ARCH[kind]
         ? g.universe.planets.find((p) => p.descriptor.archetype === ARCH[kind])
         : g.universe.planets[0];
       const { SimplexNoise } = await import('/src/core/math/noise.js');
@@ -101,7 +108,8 @@ await page.evaluate(() => {
       let best = null;
       let bestScore = -1;
       const N = 12000;
-      for (let i = 0; i < N; i++) {
+      if (site) best = site.dir.clone();
+      else for (let i = 0; i < N; i++) {
         const y = 1 - (2 * i) / N;
         const r = Math.sqrt(1 - y * y);
         const a = i * 2.399963;
@@ -121,6 +129,13 @@ await page.evaluate(() => {
       await (await import('/src/world/forest/PlantAssets.js')).getPlantAssets().load();
       await (await import('/src/life/LifeAssets.js')).preload('people/explorer', 'people/clips',
         ...['deer', 'horse', 'goat', 'sheep', 'camel', 'goose'].map((n) => `animals/${n}`));
+      if (site) {
+        await g.settlements._build(site);
+        await (await import('/src/life/LifeAssets.js')).preload('people/clips', ...site.people.people.map((p) => `people/${p.model}`));
+        const t = site.town.point(town.at[0] + 14, town.at[1] + 10).normalize();
+        g.player.position.copy(planet.group.position).addScaledVector(t, planet.radius + site.height + 2);
+        console.log(`[shots] ${site.name} on ${planet.descriptor.name} (${planet.descriptor.archetype}), ${site.people.people.length} people`);
+      }
       const { loadTerrainTextures } = await import('/src/world/terrain/TerrainTextures.js');
       const layers = await loadTerrainTextures(g.engine.renderer);
       console.log(`[shots] ${kind} on ${planet.descriptor.name} h01=${(h / planet.descriptor.relief).toFixed(2)} score=${bestScore.toFixed(2)} groundLayers=${layers}`);
@@ -152,6 +167,12 @@ await page.evaluate(() => {
       g.onfoot._disembark(this.planet);
       // Stand clear of the parked hull, in the spot with the most open space.
       const a = g.onfoot.avatar;
+      if (this.town) {
+        const [x, z] = this.townView.at;
+        this.town.town.point(x, z, a.position).add(this.planet.group.position);
+        this.settle();
+        return;
+      }
       const t = new V(0, 1, 0).cross(this.dir).normalize();
       const home = a.position.clone();
       a.position.addScaledVector(t, 30);
@@ -176,6 +197,11 @@ await page.evaluate(() => {
       const sun = this.planet.sunDir.clone();
       sun.addScaledVector(a.up, -sun.dot(a.up)).normalize();
       a.forward.copy(sun).applyAxisAngle(a.up, ((60 - yawDeg) * Math.PI) / 180);
+      if (this.town) {
+        const [x, z, lx, lz] = this.townView.at;
+        const { town: t } = this.town;
+        a.forward.copy(t.x).multiplyScalar(lx - x).addScaledVector(t.z, lz - z).normalize();
+      }
       a.pitch = (pitchDeg * Math.PI) / 180;
       this.eye = eye;
     },
@@ -221,6 +247,19 @@ await page.evaluate(() => {
         g.engine.camera.updateMatrixWorld();
         g.vegetation.cullNow();
       }
+      if (this.town && this.townView.cam) {
+        const c = this.townView.cam;
+        const { town: t } = this.town;
+        const camera = g.engine.camera;
+        const world = (x, y, z) => t.point(x, z).addScaledVector(t.up, y).add(this.planet.group.position);
+        camera.position.copy(world(c[0], c[1], c[2]));
+        camera.up.copy(t.up);
+        camera.lookAt(world(c[3], c[4], c[5]));
+        camera.fov = 50;
+        camera.updateProjectionMatrix();
+        camera.updateMatrixWorld();
+        g.vegetation.cullNow();
+      }
       const { info } = g.engine.renderer;
       info.autoReset = false;
       info.reset();
@@ -254,7 +293,7 @@ let currentSite = null;
 for (const view of views) {
   const [site, sun = '35', pitch = '-4', yaw = '0', eye = '1.75'] = view.split(':');
   if (site !== currentSite) {
-    await page.evaluate((s) => window.__shots.site(s), site);
+    await page.evaluate((s) => window.__shots.site(s[0], s[1]), [site, town]);
     currentSite = site;
     await page.evaluate((s) => window.__shots.sun(s), Number(sun));
     await page.evaluate(() => { window.__shots.step(3); window.__shots.enter(); });

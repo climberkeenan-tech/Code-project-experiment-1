@@ -70,6 +70,7 @@ export class HUD {
       </div>
       <div class="hud-alert" data-el="alert"></div>
       <div class="hud-prompt" data-el="prompt"></div>
+      <div class="hud-talk" data-el="talk"><b data-el="talkName"></b><i data-el="talkTitle"></i><p data-el="talkText"></p></div>
       <div class="hud-warp" data-el="warp"></div>
       <div class="hud-landhint" data-el="landHint"></div>
 
@@ -293,6 +294,16 @@ export class HUD {
     game.events.on('fleet:denied', () => this.showBanner('No Hangar', 'only a Dreadnought or Carrier can deploy attack ships', 2.4));
     game.events.on('fleet:empty', () => this.showBanner('Hangar Empty', 'buy attack craft at the Exchange — press T, Hangar tab', 3));
     game.events.on('onfoot:prompt', (text) => this.setPrompt(text));
+    game.events.on('dialogue:line', ({ name, title, text, color }) => {
+      this.refs.talkName.textContent = name;
+      this.refs.talkTitle.textContent = title;
+      this.refs.talkText.textContent = text;
+      this.refs.talk.style.setProperty('--talk-color', `#${color.toString(16).padStart(6, '0')}`);
+      this.refs.talk.classList.add('visible');
+    });
+    const endTalk = () => this.refs.talk.classList.remove('visible');
+    game.events.on('dialogue:end', endTalk);
+    game.events.on('onfoot:left', endTalk);
     game.events.on('landing:hint', (text) => {
       this.refs.landHint.textContent = text;
       this.refs.landHint.classList.toggle('visible', text.length > 0);
@@ -306,9 +317,14 @@ export class HUD {
       }
     });
     game.events.on('onfoot:entered', (planet) => {
-      this.showBanner('Disembarked', `Exploring ${planet.descriptor.name} on foot`, 2.5);
+      this.el.classList.add('on-foot');
+      const help = this.game.input.touchActive
+        ? 'left stick to move · right stick to look'
+        : 'WASD move · Shift sprint · Space jump · V change view';
+      this.showBanner(planet.descriptor.name, help, 4.5);
     });
     game.events.on('onfoot:left', () => {
+      this.el.classList.remove('on-foot');
       this.setPrompt('');
       this.showBanner('Aboard', 'Systems nominal', 1.8);
     });

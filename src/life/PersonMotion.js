@@ -60,6 +60,7 @@ export class PersonMotion {
     if (!action) {
       action = this.mixer.clipAction(this.clips[name]);
       action.setEffectiveWeight(0).play();
+      action.time = Math.random() * action.getClip().duration; // nobody in step
       this._actions.set(name, action);
     }
     return action;
@@ -67,6 +68,7 @@ export class PersonMotion {
 
   /** Hold a pose clip over the gait until called with null. */
   pose(name) {
+    if (name === 'wave' && this._pose !== 'wave') this._action('wave').time = 0;
     this._pose = name ?? this.idle;
     this._posing = !!name;
   }

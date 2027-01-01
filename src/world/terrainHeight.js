@@ -39,10 +39,31 @@ export function createTerrainSampler(descriptor) {
   const craters = generateCraters(descriptor);
 
   /**
+   * Level building ground, filled in by Settlements before any fine terrain
+   * is built: { dir, height, inner, outer } with cosines of the two radii.
+   */
+  const pads = [];
+
+  /** 1 on the level part of a pad, easing to 0 where the wild terrain begins. */
+  function levelled(pad, x, y, z) {
+    const c = x * pad.dir.x + y * pad.dir.y + z * pad.dir.z;
+    return c <= pad.outer ? 0 : smoothstep(pad.outer, pad.inner, c);
+  }
+
+  /**
    * Height above sea level (world units) at a unit direction.
    * @param {number} x @param {number} y @param {number} z unit vector
    */
   function height(x, y, z) {
+    let h = wildHeight(x, y, z);
+    for (const pad of pads) {
+      const k = levelled(pad, x, y, z);
+      if (k > 0) h = lerp(h, pad.height, k);
+    }
+    return h;
+  }
+
+  function wildHeight(x, y, z) {
     // --- Continents: where land rises from the sea ---
     const c = continentNoise.fbm(
       x * t.continentFreq, y * t.continentFreq, z * t.continentFreq,
@@ -244,13 +265,19 @@ export function createTerrainSampler(descriptor) {
         // Turf thins out towards the summits.
         soil = Math.max(soil, smoothstep(0.36, 0.6, h01 + jitter));
       }
+      for (const pad of pads) {
+        // Trodden earth: no turf, no leaf litter.
+        const k = smoothstep(0.55, 1, levelled(pad, dir.x, dir.y, dir.z));
+        forest *= 1 - k;
+        soil = Math.max(soil, k * 0.95);
+      }
       biome.set(forest, frost, sand, clamp(soil, 0, 1));
     }
 
     return target;
   }
 
-  return { height, normal, color, craters };
+  return { height, normal, color, craters, pads };
 }
 
 /** Quantize x (0..1) into `steps` terraces with smoothed risers. */

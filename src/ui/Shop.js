@@ -101,6 +101,7 @@ export class Shop {
   }
 
   open() {
+    this.game.input.freePointer();
     // Never over the start/death screens.
     if (this.isOpen || this.game.paused) return;
     if (this.recruits.length === 0) this._refillRecruits();

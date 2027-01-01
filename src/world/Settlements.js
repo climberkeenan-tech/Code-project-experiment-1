@@ -1,133 +1,182 @@
 import * as THREE from 'three';
 import { Rng } from '../core/math/rng.js';
+import { Colonists } from '../life/Colonists.js';
 import { UNIVERSE_SEED } from './constants.js';
+import { FACTIONS, ROLES } from './town/factions.js';
+import { Town, TOWN_GROUND } from './town/Town.js';
+import { loadTownAssets } from './town/TownAssets.js';
+import { getPlantAssets } from './forest/PlantAssets.js';
 
 /**
- * Intelligent civilizations (bible): a few chosen worlds host settlements —
- * clusters of lit buildings on the surface. Most planets stay wild, so
- * finding one is a discovery moment.
+ * Intelligent civilizations (bible): a few chosen worlds host settlements.
+ * Most planets stay wild, so finding one is a discovery moment.
  *
- * Seeded placement: three atmosphere-bearing planets get one settlement each
- * at a deterministic surface direction. Meshes build lazily when the player
- * is near the planet and sit on the true terrain (per-building height
- * sampling through the one sampler). Buildings are parented to the planet
- * group, inheriting origin shifts. Emissive windows make towns visible at
- * night — which now exists.
+ * Three worlds get one town each, on the flattest dry ground among seeded
+ * spots. The ground under it is
+ * levelled through the planet's own terrain sampler, so walking, landing and
+ * rendering all agree. Towns build as the player nears the planet and are
+ * parented to the planet group, inheriting origin shifts.
  */
 
-const BUILD_RANGE_MULT = 3.0; // build when within radius × this of the planet
+const BUILD_RANGE_MULT = 2.5; // build when within radius × this of the planet
+const LIVEABLE = ['terran', 'desert', 'ocean', 'ice'];
+const SHOW_WITHIN = 3200;
+const TALK_RANGE = 2.6;
+const TALK_ENDS = 4.5;
+
+const _v = new THREE.Vector3();
+const _w = new THREE.Vector3();
+
+/** The flattest temperate dry land among seeded directions. */
+function findGround(planet, rng) {
+  const { sampler, descriptor: d, radius, up } = planet;
+  let best = null;
+  let bestScore = Infinity;
+  const e = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  const p = new THREE.Vector3();
+  for (let i = 0; i < 260; i++) {
+    const dir = new THREE.Vector3(...rng.unitVector()).normalize();
+    if (Math.abs(dir.dot(up)) > 0.6) continue;
+    const h = sampler.height(dir.x, dir.y, dir.z);
+    if (d.hasOcean && h < 5) continue;
+    e.set(0, 1, 0).cross(dir).normalize();
+    n.crossVectors(dir, e);
+    let low = h;
+    let high = h;
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2;
+      p.copy(dir).multiplyScalar(radius).addScaledVector(e, Math.cos(a) * 85).addScaledVector(n, Math.sin(a) * 85).normalize();
+      const q = sampler.height(p.x, p.y, p.z);
+      low = Math.min(low, q);
+      high = Math.max(high, q);
+    }
+    if (d.hasOcean && low < 2) continue;
+    const score = high - low + (h / d.relief) * 12;
+    if (score < bestScore) {
+      bestScore = score;
+      best = { dir, height: (low + high + h) / 3 };
+    }
+  }
+  return best;
+}
 
 export class Settlements {
   /** @param {import('../core/Game.js').Game} game */
   constructor(game) {
     this.game = game;
-    /** @type {Array<{planet: any, dir: THREE.Vector3, name: string, built: THREE.Group|null, discovered: boolean}>} */
+    /** @type {Array<{planet: any, dir: THREE.Vector3, height: number, name: string, faction: any, town: Town|null, people: Colonists|null, discovered: boolean}>} */
     this.sites = [];
-    this._tmp = new THREE.Vector3();
 
-    const rng = new Rng(`${UNIVERSE_SEED}:civilizations`);
-    const NAMES = ['Haven Reach', 'Port Meridian', 'New Solace', 'Kestrel Landing'];
-    const candidates = (game.universe?.planets ?? [])
-      .filter((p) => p.descriptor.hasAtmosphere);
-    for (let i = 0; i < Math.min(3, candidates.length); i++) {
-      const planet = candidates[Math.floor(rng.range(0, candidates.length)) % candidates.length];
-      if (this.sites.some((s) => s.planet === planet)) continue;
-      const [x, y, z] = rng.unitVector();
-      this.sites.push({
-        planet,
-        dir: new THREE.Vector3(x, y, z).normalize(),
-        name: NAMES[i % NAMES.length],
-        built: null,
-        discovered: false,
+    // The green home world first, then the nearest two other kinds of world
+    // that animals can live on: people settle where things grow.
+    const names = Object.keys(FACTIONS);
+    const planets = (game.universe?.planets ?? []).filter((p) => p.descriptor.hasAtmosphere && LIVEABLE.includes(p.descriptor.archetype));
+    const home = planets.find((p) => p.descriptor.archetype === 'terran') ?? planets[0];
+    const far = (p) => p.group.position.distanceTo(home.group.position);
+    const chosen = home ? [home] : [];
+    for (const p of [...planets].sort((a, b) => far(a) - far(b))) {
+      if (chosen.length < names.length && !chosen.some((c) => c.descriptor.archetype === p.descriptor.archetype)) chosen.push(p);
+    }
+    for (const planet of chosen) {
+      const ground = findGround(planet, new Rng(`${UNIVERSE_SEED}:town:${planet.descriptor.name}`));
+      if (!ground) continue;
+      planet.sampler.pads.push({
+        dir: ground.dir, height: ground.height,
+        inner: Math.cos(TOWN_GROUND.level / planet.radius), outer: Math.cos(TOWN_GROUND.blend / planet.radius),
       });
+      const name = names[this.sites.length];
+      this.sites.push({ planet, ...ground, name, faction: FACTIONS[name], town: null, people: null, discovered: false });
     }
   }
 
-  update() {
-    const player = this.game.player;
-    if (!player) return;
+  /** Solid things in whichever town is near, planet-local. */
+  get colliders() {
+    return this.near?.town?.colliders ?? [];
+  }
+
+  /** World position of a town's centre. */
+  position(site, out) {
+    return out.copy(site.dir).multiplyScalar(site.planet.radius + site.height).add(site.planet.group.position);
+  }
+
+  update(dt, elapsed) {
+    const { game } = this;
+    if (!game.player) return;
+    const onFoot = game.mode === 'onfoot';
+    const self = onFoot ? game.onfoot.avatar.position : game.player.position;
+    this.near = null;
     for (const site of this.sites) {
-      const planet = site.planet;
-      const distToPlanet = this._tmp.copy(player.position)
-        .sub(planet.group.position).length();
-      if (!site.built && distToPlanet < planet.radius * BUILD_RANGE_MULT) {
-        site.built = buildSettlement(planet, site.dir);
-        planet.group.add(site.built);
+      const { planet } = site;
+      const centre = planet.group.position;
+      if (!site.town) {
+        if (self.distanceTo(centre) < planet.radius * BUILD_RANGE_MULT) this._build(site);
+        continue;
       }
-      // Discovery: flying near the settlement itself.
-      if (site.built && !site.discovered) {
-        this._tmp.copy(site.dir).multiplyScalar(planet.radius)
-          .add(planet.group.position);
-        if (player.position.distanceTo(this._tmp) < planet.radius * 0.5) {
-          site.discovered = true;
-          this.game.events.emit('poi:discovered', {
-            site,
-            title: 'Civilization Discovered',
-            subtitle: `${site.name} — ${planet.descriptor.name}`,
-          });
-        }
+      const away = self.distanceTo(this.position(site, _v));
+      site.town.group.visible = away < SHOW_WITHIN;
+      if (away > SHOW_WITHIN) continue;
+      if (away < 400) this.near = site;
+      const sunUp = planet.sunDir.dot(site.dir);
+      site.town.update(dt, 1 - THREE.MathUtils.smoothstep(sunUp, -0.06, 0.14), elapsed ?? performance.now() / 1000);
+      _w.copy(game.engine.camera.position).sub(centre);
+      site.people.update(dt, _w, onFoot ? _v.copy(self).sub(centre).clone() : null);
+
+      if (!site.discovered && away < 900) {
+        site.discovered = true;
+        game.events.emit('poi:discovered', { site, title: site.name, subtitle: `${site.faction.name} settlement — ${planet.descriptor.name}` });
       }
     }
-  }
-}
-
-/** Assemble one settlement group in planet-local space. */
-function buildSettlement(planet, dir) {
-  const group = new THREE.Group();
-  const rng = new Rng(`${UNIVERSE_SEED}:town:${planet.descriptor.name}`);
-
-  const boxGeo = new THREE.BoxGeometry(1, 1, 1);
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0x9aa4b0, roughness: 0.85, flatShading: true });
-  // HDR-ish emissive windows read at night.
-  const litMat = new THREE.MeshStandardMaterial({
-    color: 0x5a6472, roughness: 0.7, flatShading: true,
-    emissive: new THREE.Color(1.6, 1.2, 0.5), emissiveIntensity: 0.5,
-  });
-
-  // Tangent basis at the site.
-  const up = dir.clone();
-  const t1 = new THREE.Vector3(0, 1, 0);
-  if (Math.abs(up.dot(t1)) > 0.9) t1.set(1, 0, 0);
-  t1.crossVectors(up, t1).normalize();
-  const t2 = new THREE.Vector3().crossVectors(up, t1).normalize();
-
-  const count = 12 + Math.floor(rng.range(0, 5));
-  const p = new THREE.Vector3();
-  const d = new THREE.Vector3();
-  for (let i = 0; i < count; i++) {
-    // Rough grid with jitter, ~140u across.
-    const gx = ((i % 4) - 1.5) * 34 + rng.range(-8, 8);
-    const gz = (Math.floor(i / 4) - 1.5) * 34 + rng.range(-8, 8);
-    p.copy(dir).multiplyScalar(planet.radius)
-      .addScaledVector(t1, gx)
-      .addScaledVector(t2, gz);
-    // Snap to terrain along the local radial.
-    d.copy(p).normalize();
-    const h = planet.sampler.height(d.x, d.y, d.z);
-    if (planet.descriptor.hasOcean && h < 1) continue; // skip water lots
-    p.copy(d).multiplyScalar(planet.radius + h);
-
-    const height = rng.range(4, 15);
-    const bldg = new THREE.Mesh(boxGeo, rng.chance(0.6) ? litMat : wallMat);
-    bldg.scale.set(rng.range(5, 10), height, rng.range(5, 10));
-    bldg.position.copy(p).addScaledVector(d, height * 0.45);
-    bldg.quaternion.setFromUnitVectors(UP, d);
-    bldg.castShadow = true;
-    group.add(bldg);
+    this._endTalk(dt, self);
   }
 
-  // A tall beacon so the town is spottable from approach.
-  const beacon = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.4, 0.6, 26, 5),
-    litMat,
-  );
-  d.copy(dir);
-  const hb = planet.sampler.height(d.x, d.y, d.z);
-  beacon.position.copy(d).multiplyScalar(planet.radius + Math.max(hb, 1) + 13);
-  beacon.quaternion.setFromUnitVectors(UP, d);
-  group.add(beacon);
+  async _build(site) {
+    if (site.building) return;
+    site.building = true;
+    const { engine } = this.game;
+    await Promise.all([loadTownAssets(), getPlantAssets().load({ mobile: engine.isMobile, maxAnisotropy: engine.renderer.capabilities.getMaxAnisotropy() })]);
+    site.town = new Town(this.game, site, new Rng(`${UNIVERSE_SEED}:plan:${site.name}`));
+    site.people = new Colonists(this.game, site.town);
+    site.people.preload();
+    site.planet.group.add(site.town.group);
+  }
 
-  return group;
+  /** Someone close enough to talk to, or null. */
+  personNear(worldPosition) {
+    if (!this.near?.people) return null;
+    return this.near.people.nearest(_v.copy(worldPosition).sub(this.near.planet.group.position), TALK_RANGE);
+  }
+
+  promptFor(person) {
+    if (ROLES[person.role].shop) return this.talking === person ? 'Press E — Browse the shop' : `Press E — Talk to ${person.name}`;
+    return this.talking === person ? 'Press E — Keep talking' : `Press E — Talk to ${person.name}`;
+  }
+
+  /** Talk to someone; a second word with a shopkeeper opens the exchange. */
+  talk(person) {
+    const { people, faction } = this.near;
+    if (ROLES[person.role].shop && this.talking === person) {
+      this.game.events.emit('shop:open');
+      this._quiet();
+      return;
+    }
+    this.talking = person;
+    people.speaking = person;
+    this._talkFor = 9;
+    this.game.events.emit('dialogue:line', { name: person.name, title: `${person.title}, ${faction.name}`, text: people.lineFrom(person), color: faction.color });
+  }
+
+  _endTalk(dt, self) {
+    if (!this.talking) return;
+    this._talkFor -= dt;
+    const p = this.talking;
+    const gone = !this.near?.town || this.near.town.point(p.x, p.z, _v).add(this.near.planet.group.position).distanceTo(self) > TALK_ENDS + (ROLES[p.role].shop ? 1.8 : 0);
+    if (gone || this._talkFor <= 0) this._quiet();
+  }
+
+  _quiet() {
+    for (const s of this.sites) if (s.people) s.people.speaking = null;
+    this.talking = null;
+    this.game.events.emit('dialogue:end');
+  }
 }
-
-const UP = new THREE.Vector3(0, 1, 0);

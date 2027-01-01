@@ -146,9 +146,14 @@ export class OnFootController {
     const player = game.player;
     const distToShip = this._tmp.copy(player.position).distanceTo(this.avatar.position) - player.radius;
 
+    const person = this.game.settlements?.personNear(this.avatar.position);
+
     if (nearBag) {
       this._emitPrompt('Press E — Recover your ore');
       if (interact) this._recoverBag();
+    } else if (person) {
+      this._emitPrompt(game.settlements.promptFor(person));
+      if (interact) game.settlements.talk(person);
     } else if (near) {
       this._emitPrompt(`Press E — Mine ${near.rock.rarity.name}`);
       if (interact) this._mine(near.rock);
@@ -402,10 +407,14 @@ export class OnFootController {
 
     // Solid props: trees, palms and ore rocks can't be walked through.
     this._local2.copy(a.position).sub(center);
-    for (const colliders of [this.scatter?.colliders, this.game.vegetation?.colliders]) {
+    for (const colliders of [this.scatter?.colliders, this.game.vegetation?.colliders, this.game.settlements?.colliders]) {
       if (!colliders) continue;
       for (const c of colliders) {
         if (c.dead) continue;
+        if (c.box) {
+          this._leaveBox(c);
+          continue;
+        }
         this._push.copy(this._local2).sub(c.local);
         const along = this._push.dot(a.up);
         if (Math.abs(along) > 10) continue; // above the canopy
@@ -451,6 +460,23 @@ export class OnFootController {
     // Head under? (drives breath + the underwater overlay)
     const eyeR = this._tmp.copy(a.position).sub(center).length() + EYE_HEIGHT;
     this.eyeUnder = this.swimming && hasOcean && eyeR < seaLevel - 0.1;
+  }
+
+  /** Push the avatar out of an upright box through its nearest side. */
+  _leaveBox({ local, box, r, height }) {
+    const a = this.avatar;
+    const off = this._push.copy(this._local2).sub(local);
+    if (off.lengthSq() > (r + 2) ** 2 + 400 || off.dot(a.up) > height) return;
+    const x = off.dot(box.ax);
+    const z = off.dot(box.az);
+    const ox = box.hx + AVATAR_RADIUS - Math.abs(x);
+    const oz = box.hz + AVATAR_RADIUS - Math.abs(z);
+    if (ox <= 0 || oz <= 0) return;
+    const out = ox < oz ? this._swim.copy(box.ax).multiplyScalar(Math.sign(x) || 1) : this._swim.copy(box.az).multiplyScalar(Math.sign(z) || 1);
+    a.position.addScaledVector(out, Math.min(ox, oz));
+    const into = a.velocity.dot(out);
+    if (into < 0) a.velocity.addScaledVector(out, -into);
+    this._local2.copy(a.position).sub(this.planet.group.position);
   }
 
   /** A boot landing: a soft crunch, heavier the harder it lands. */
@@ -536,6 +562,13 @@ export class OnFootController {
         block(this._tmp, c.r + 0.25, c.r > 0.7 ? c.r * 1.3 : 12);
       }
     }
+    for (const c of this.game.settlements?.colliders ?? []) {
+      if (c.person) continue;
+      this._tmp.copy(c.local).add(center);
+      if (this._tmp.distanceToSquared(pivot) > (c.r + BOOM + 1) ** 2) continue;
+      if (c.box) reach = Math.min(reach, this._boxHit(pivot, back, this._tmp, c, reach));
+      else block(this._tmp, c.r + 0.25, c.height ?? 12);
+    }
     const ship = this.game.player;
     const d = this._tmp.subVectors(ship.position, pivot);
     const along = d.dot(back);
@@ -545,6 +578,29 @@ export class OnFootController {
       if (miss2 < r * r && d.lengthSq() > r * r) reach = Math.min(reach, Math.max(0.6, along - Math.sqrt(r * r - miss2)));
     }
     return Math.max(0.6, reach);
+  }
+
+  /** Distance along `dir` from `from` to an upright box centred at `centre`. */
+  _boxHit(from, dir, centre, { box, height }, reach) {
+    const off = this._local2.subVectors(from, centre);
+    let enter = 0;
+    let leave = reach;
+    for (const [axis, half] of [[box.ax, box.hx + 0.25], [box.az, box.hz + 0.25]]) {
+      const o = off.dot(axis);
+      const d = dir.dot(axis);
+      if (Math.abs(d) < 1e-5) {
+        if (Math.abs(o) > half) return reach;
+        continue;
+      }
+      const t0 = (-Math.sign(d) * half - o) / d;
+      const t1 = (Math.sign(d) * half - o) / d;
+      enter = Math.max(enter, t0);
+      leave = Math.min(leave, t1);
+      if (enter > leave) return reach;
+    }
+    if (enter <= 0.05) return reach; // already against it
+    const up = this.avatar.up;
+    return off.dot(up) + dir.dot(up) * enter > height ? reach : enter;
   }
 
   _liftAboveGround(point) {

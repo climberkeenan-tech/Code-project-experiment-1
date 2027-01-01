@@ -244,7 +244,7 @@ export class Sun {
       cam.far = Math.max(500, 240 + half * 2);
       cam.updateProjectionMatrix();
       // Offset along the surface normal, in metres: a few shadow texels.
-      shadow.normalBias = (half * 2 / shadow.mapSize.x) * 2;
+      shadow.normalBias = (half * 2 / shadow.mapSize.x) * 1.25;
     }
     // Move the box in whole shadow texels, or every edge crawls as you walk.
     const anchor = this._anchor.copy(walking ? this.game.onfoot.avatar.position : player.position);

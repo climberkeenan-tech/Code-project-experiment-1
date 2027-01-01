@@ -71,7 +71,7 @@ class PlantAssets {
  * and centred. Meshopt stores positions as scaled integers, so they become
  * plain floats before any matrix is applied.
  */
-function extractMeshes(scene) {
+export function extractMeshes(scene) {
   scene.updateMatrixWorld(true);
   const out = [];
   scene.traverse((node) => {

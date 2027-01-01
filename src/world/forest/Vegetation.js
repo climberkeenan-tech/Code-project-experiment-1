@@ -3,6 +3,7 @@ import { smoothstep } from '../../core/math/noise.js';
 import { groundMix } from '../terrain/groundMix.js';
 import { getPlantAssets } from './PlantAssets.js';
 import { createPlantDepthMaterial, createPlantMaterial, plantHaze, plantUniforms } from './plantMaterial.js';
+import { builtOn, townAxes } from '../town/Town.js';
 import { bakeImpostors, createImpostorMaterial, impostorGeometry } from './Impostors.js';
 import {
   buildBroadleaf, buildBush, buildConifer, buildFern, buildGrassPatch, buildWeed,
@@ -18,6 +19,8 @@ import { ScatterLayer } from './ScatterLayer.js';
  * grows and where. Placement follows `groundMix`, the same mix the terrain
  * shader paints, so turf stands on grass and ferns on leaf litter.
  */
+
+const _fromTown = new THREE.Vector3();
 
 /** Distances in metres, and blade counts. */
 const TIERS = {
@@ -272,7 +275,7 @@ class PlanetVegetation {
     this._treeTiles = new Map();
     this._grid = new Float32Array(13 * 13 * 4);
     this.towns = (game.settlements?.sites ?? []).filter((s) => s.planet === planet)
-      .map((s) => s.dir.clone().multiplyScalar(planet.radius));
+      .map((s) => ({ at: s.dir.clone().multiplyScalar(planet.radius + s.height), ...townAxes(s.dir) }));
     let seed = 0;
     for (const c of String(d.seed ?? d.name)) seed = (Math.imul(seed, 31) + c.charCodeAt(0)) | 0;
     this.seed = seed;
@@ -338,7 +341,7 @@ class PlanetVegetation {
   /** Is this spot clear of water, towns and cliffs? */
   _buildable(pos, height) {
     if (this.planet.descriptor.hasOcean && height < 1.2) return false;
-    for (const t of this.towns) if (pos.distanceToSquared(t) < 110 * 110) return false;
+    for (const t of this.towns) if (pos.distanceToSquared(t.at) < 88 * 88) return false;
     return true;
   }
 
@@ -399,6 +402,16 @@ class PlanetVegetation {
     return list;
   }
 
+  /** Under a town's paving or buildings? */
+  _paved(pos) {
+    for (const t of this.towns) {
+      if (pos.distanceToSquared(t.at) > 70 * 70) continue;
+      _fromTown.copy(pos).sub(t.at);
+      return builtOn(_fromTown.dot(t.x), _fromTown.dot(t.z));
+    }
+    return false;
+  }
+
   _growGrass(g, tile, emit) {
     const { planet } = this;
     const n = Math.round(g.tile / g.pitch);
@@ -411,6 +424,7 @@ class PlanetVegetation {
         const vary = tile.random();
         const height = readGrid(this._grid, n, (i + 0.5) / n, (j + 0.5) / n, _pos, _normal);
         if (planet.descriptor.hasOcean && height < 1.4) continue;
+        if (this.towns.length && this._paved(_pos)) continue;
         _dir.copy(_pos).normalize();
         const slope = 1 - _normal.dot(_dir);
         groundMix(planet, _pos, _dir, height, slope, _mix);

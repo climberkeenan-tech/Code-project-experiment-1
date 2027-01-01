@@ -62,6 +62,8 @@ export class TargetOverlay {
     const player = game.player;
     if (game.paused || !player || !player.alive) return;
 
+    this._drawTowns(ctx, game);
+
     // On foot: the overlay's jobs are "where did I park?" and "where did my
     // ore sink?" — markers plus edge arrows so explorers never get lost.
     if (game.mode === 'onfoot') {
@@ -242,6 +244,30 @@ export class TargetOverlay {
       ctx.fillStyle = 'rgba(140,195,255,0.9)';
       ctx.textAlign = 'center';
       ctx.fillText(label, sx, sy - pixR - 6);
+    }
+  }
+
+  /** Settlements on the planet you're at: a name and distance to steer by. */
+  _drawTowns(ctx, game) {
+    const cam = game.engine.camera;
+    for (const site of game.settlements?.sites ?? []) {
+      if (!site.town) continue;
+      const at = game.settlements.position(site, this._toObj).addScaledVector(site.dir, 30); // the mast
+      const dist = at.distanceTo(cam.position);
+      if (dist < 130 || dist > site.planet.radius * 2.2) continue;
+      const p = this._screen(at, cam);
+      if (!p.onScreen) continue;
+      // Dimmer while the planet is in the way.
+      const over = this._fwd.copy(cam.position).sub(at).normalize().dot(site.dir) > -0.02;
+      const style = `rgba(255, 214, 150, ${over ? 0.9 : 0.4})`;
+      ctx.strokeStyle = style;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - 6); ctx.lineTo(p.x + 6, p.y); ctx.lineTo(p.x, p.y + 6); ctx.lineTo(p.x - 6, p.y);
+      ctx.closePath();
+      ctx.stroke();
+      const far = dist > 1000 ? `${(dist / 1000).toFixed(1)} km` : `${Math.round(dist)} m`;
+      this._label(ctx, p.x, p.y - 16, `${site.discovered ? site.name.toUpperCase() : 'SETTLEMENT'} · ${far}`, style, 0);
     }
   }
 
