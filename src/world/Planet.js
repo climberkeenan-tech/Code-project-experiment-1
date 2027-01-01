@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createTerrainSampler } from './terrainHeight.js';
 import { QuadtreeSphere } from './terrain/QuadtreeSphere.js';
+import { createTerrainMaterial } from './terrain/TerrainMaterial.js';
 import { Atmosphere } from './Atmosphere.js';
 import { Clouds } from './Clouds.js';
 import { applyAtmosphericHaze } from './hazeShader.js';
@@ -61,14 +62,7 @@ export class Planet {
     };
 
     // --- Terrain ---
-    const terrainMaterial = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.94,
-      metalness: 0.0,
-    });
-    if (descriptor.hasAtmosphere) {
-      applyAtmosphericHaze(terrainMaterial, this.hazeUniforms);
-    }
+    const terrainMaterial = createTerrainMaterial(descriptor, this.hazeUniforms);
     this.terrain = new QuadtreeSphere({
       radius: this.radius,
       sampler: this.sampler,

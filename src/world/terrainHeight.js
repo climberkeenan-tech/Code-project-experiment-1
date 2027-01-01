@@ -170,8 +170,10 @@ export function createTerrainSampler(descriptor) {
    * @param {number} slope 0 = flat … 1 = vertical
    * @param {THREE.Vector3} up planet's polar axis
    * @param {THREE.Color} target
+   * @param {THREE.Vector4} [biome] receives ground-layer weights:
+   *   x forest floor, y snow, z sand, w bare soil
    */
-  function color(dir, h, slope, up, target) {
+  function color(dir, h, slope, up, target, biome) {
     const pal = descriptor.palette;
     const h01 = clamp(h / relief, -1, 1);
     const latitude = Math.abs(dir.dot(up));
@@ -191,11 +193,16 @@ export function createTerrainSampler(descriptor) {
       target.copy(pal.low).lerp(pal.mid, toMid).lerp(pal.high, toHigh);
     }
 
+    let forest = 0;
+    // Bare-soil patches in open country, ~60 m across.
+    let soil = biomeNoise.noise3(dir.x * 340 + 11, dir.y * 340 + 11, dir.z * 340 + 11) * 0.5 + 0.25;
+
     // Forest patches on vegetated lowlands (visible from orbit).
     if (vegetated && h01 > 0.03) {
       const mask = smoothstep(0.15, 0.6,
         biomeNoise.noise3(dir.x * 7 + 41, dir.y * 7 + 41, dir.z * 7 + 41));
       const band = smoothstep(0.03, 0.09, h01) * (1 - smoothstep(0.38, 0.58, h01));
+      forest = mask * band;
       target.lerp(_forest, mask * band * 0.7);
       // Deep-forest floor: under a dense canopy the ground is leaf-litter
       // brown, not bright green — any grass peek-through reads as soil.
@@ -221,6 +228,24 @@ export function createTerrainSampler(descriptor) {
       smoothstep(0.68, 0.85, h01 + jitter),
     ) * (1 - cliff * 0.7);
     if (h01 > 0.005) target.lerp(_colorScratch.copy(pal.cap), snow);
+
+    if (biome) {
+      let sand = 1 - smoothstep(0.03, 0.062, h01 + jitter * 0.3);
+      let frost = h01 > 0.005 ? snow : 0;
+      if (descriptor.archetype === 'desert') {
+        sand = 1;
+        frost = 0; // the "cap" colour there is pale dust
+      } else if (!vegetated) {
+        // Airless, volcanic and frozen ground: no turf, just stone and dust.
+        sand *= descriptor.archetype === 'ice' ? 0 : 1;
+        soil = Math.max(soil, 0.9);
+        if (descriptor.archetype !== 'ice') frost = 0;
+      } else {
+        // Turf thins out towards the summits.
+        soil = Math.max(soil, smoothstep(0.36, 0.6, h01 + jitter));
+      }
+      biome.set(forest, frost, sand, clamp(soil, 0, 1));
+    }
 
     return target;
   }

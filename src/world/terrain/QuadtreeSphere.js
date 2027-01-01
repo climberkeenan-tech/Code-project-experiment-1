@@ -34,6 +34,7 @@ const FACES = [
 ];
 
 const _dir = new THREE.Vector3();
+const _biome = new THREE.Vector4();
 
 /** Map face UV in [0,1]² to a unit sphere direction. */
 function faceUvToDir(face, u, v, target) {
@@ -275,6 +276,8 @@ export class QuadtreeSphere {
       geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(vertexCount * 3), 3));
       geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(vertexCount * 3), 3));
       geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(vertexCount * 3), 3));
+      // Ground-layer weights (forest floor, snow, sand, bare soil), 0..1.
+      geometry.setAttribute('aBiome', new THREE.BufferAttribute(new Uint8Array(vertexCount * 4), 4, true));
       geometry.setIndex(this.sharedIndex);
       geometry.boundingSphere = new THREE.Sphere();
     }
@@ -282,6 +285,7 @@ export class QuadtreeSphere {
     const posAttr = geometry.getAttribute('position');
     const normAttr = geometry.getAttribute('normal');
     const colorAttr = geometry.getAttribute('color');
+    const biomeAttr = geometry.getAttribute('aBiome');
 
     // Patch origin: mesh sits at the node center so vertex coordinates stay
     // small (float32-friendly at planetary scale).
@@ -328,8 +332,9 @@ export class QuadtreeSphere {
 
         // Biome color.
         const slope = 1 - Math.max(0, scratchNormal.dot(_dir));
-        sampler.color(_dir, heights[gi], slope, this.up, scratchColor);
+        sampler.color(_dir, heights[gi], slope, this.up, scratchColor, _biome);
         colorAttr.setXYZ(vi, scratchColor.r, scratchColor.g, scratchColor.b);
+        biomeAttr.setXYZW(vi, _biome.x, _biome.y, _biome.z, _biome.w);
       }
     }
 
@@ -348,6 +353,7 @@ export class QuadtreeSphere {
       );
       normAttr.setXYZ(skirtIndex, normAttr.getX(vi), normAttr.getY(vi), normAttr.getZ(vi));
       colorAttr.setXYZ(skirtIndex, colorAttr.getX(vi), colorAttr.getY(vi), colorAttr.getZ(vi));
+      biomeAttr.setXYZW(skirtIndex, biomeAttr.getX(vi), biomeAttr.getY(vi), biomeAttr.getZ(vi), biomeAttr.getW(vi));
       skirtIndex++;
     };
     for (let i = 0; i < res; i++) writeSkirt(i, 0); // top edge (v = 0)
@@ -358,6 +364,7 @@ export class QuadtreeSphere {
     posAttr.needsUpdate = true;
     normAttr.needsUpdate = true;
     colorAttr.needsUpdate = true;
+    biomeAttr.needsUpdate = true;
 
     // Bounding sphere from the AABB (skirts included via slack).
     geometry.boundingSphere.center.set((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2);

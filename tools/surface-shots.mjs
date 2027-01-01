@@ -1,0 +1,212 @@
+/**
+ * Surface look-dev harness: stands the on-foot avatar at named kinds of
+ * terrain with the sun at a chosen elevation and writes one PNG per view.
+ *
+ * The frame loop is stopped and stepped by hand, so the slow software
+ * renderer draws only the frames that are captured.
+ *
+ * Usage:
+ *   node tools/surface-shots.mjs <outDir> [--url http://localhost:5173/]
+ *     [--views forest:18,forest:45:-25,mountain:30] [--size 1280x720]
+ *     [--mobile] [--eval "js run before the first capture"]
+ *
+ * View syntax: site[:sunElevationDeg[:pitchDeg[:yawDeg[:eyeHeight]]]]
+ * Sites: forest, meadow, shore, mountain, cliff, desert, ice, volcanic,
+ * rocky. Yaw 0 faces 60 degrees off the sun; 60 faces straight at it.
+ */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { chromium } from 'playwright-core';
+
+const args = process.argv.slice(2);
+const opt = (name, fallback) => {
+  const i = args.indexOf(`--${name}`);
+  return i === -1 ? fallback : args[i + 1];
+};
+const outDir = args[0] ?? 'shots';
+const url = opt('url', 'http://localhost:5173/');
+const views = opt('views', 'forest:20,forest:50:-30,meadow:35,mountain:30').split(',');
+const [width, height] = opt('size', '1280x720').split('x').map(Number);
+const mobile = args.includes('--mobile');
+mkdirSync(outDir, { recursive: true });
+
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH ?? '/opt/pw-browsers/chromium',
+  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox', '--disable-dev-shm-usage'],
+});
+const page = await browser.newPage({ viewport: { width, height } });
+page.setDefaultTimeout(600000);
+if (mobile) {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'userAgent', {
+    get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile',
+  }));
+}
+page.on('console', (m) => {
+  if (m.type() === 'error' || m.type() === 'warning' || m.text().startsWith('[shots]')) {
+    console.log(`[${m.type()}] ${m.text().slice(0, 1500)}`);
+  }
+});
+page.on('pageerror', (e) => console.log(`[pageerror] ${e.message}`));
+
+await page.goto(url);
+await page.waitForFunction(() => window.__game
+  && document.querySelector('.model-loading.done'), null, { polling: 250 });
+await page.evaluate(() => window.__game.engine.stop());
+await page.keyboard.press('Enter');
+
+await page.evaluate(() => {
+  const g = window.__game;
+  const V = g.player.position.constructor;
+  const ARCH = { desert: 'desert', ice: 'ice', volcanic: 'volcanic', rocky: 'rocky' };
+
+  const slopeAt = (p, d) => {
+    const n = p.sampler.normal(d, 6, new V());
+    return 1 - n.dot(d);
+  };
+  const score = (kind, p, d) => {
+    const desc = p.descriptor;
+    const h = p.sampler.height(d.x, d.y, d.z);
+    const h01 = h / desc.relief;
+    if (desc.hasOcean && h < 1.5) return -1;
+    const s = slopeAt(p, d);
+    const near = (x, c, w) => Math.exp(-(((x - c) / w) ** 2));
+    const noise = window.__shotNoise?.(p, d) ?? 0;
+    const lat = Math.abs(d.dot(p.up));
+    switch (kind) {
+      case 'forest': return near(h01, 0.18, 0.07) * near(s, 0.01, 0.03) * noise * (lat < 0.45 ? 1 : 0);
+      case 'meadow': return near(h01, 0.14, 0.06) * near(s, 0.01, 0.03) * (1 - noise) * (lat < 0.45 ? 1 : 0);
+      case 'shore': return near(h, 3, 1.2) * near(s, 0.01, 0.04) * (lat < 0.45 ? 1 : 0);
+      case 'mountain': return near(h01, 0.55, 0.12) * near(s, 0.08, 0.08) * (lat < 0.5 ? 1 : 0);
+      case 'cliff': return near(h01, 0.35, 0.2) * near(s, 0.35, 0.12) * (lat < 0.5 ? 1 : 0);
+      default: return near(h01, 0.2, 0.15) * near(s, 0.02, 0.05);
+    }
+  };
+
+  window.__shots = {
+    async site(kind) {
+      const planet = ARCH[kind]
+        ? g.universe.planets.find((p) => p.descriptor.archetype === ARCH[kind])
+        : g.universe.planets[0];
+      const { SimplexNoise } = await import('/src/core/math/noise.js');
+      const bn = new SimplexNoise(`${planet.descriptor.seed}:biome`);
+      window.__shotNoise = (p, d) => {
+        const n = (bn.noise3(d.x * 7 + 41, d.y * 7 + 41, d.z * 7 + 41) - 0.15) / 0.45;
+        return Math.max(0, Math.min(1, n));
+      };
+      let best = null;
+      let bestScore = -1;
+      const N = 12000;
+      for (let i = 0; i < N; i++) {
+        const y = 1 - (2 * i) / N;
+        const r = Math.sqrt(1 - y * y);
+        const a = i * 2.399963;
+        const d = new V(Math.cos(a) * r, y, Math.sin(a) * r);
+        const sc = score(kind, planet, d);
+        if (sc > bestScore) { bestScore = sc; best = d; }
+      }
+      if (g.onfoot.active) g.onfoot._board();
+      if (g.approach.scatter) { g.approach.scatter.dispose(); g.approach.scatter = null; }
+      planet.spinRate = 0;
+      const h = planet.sampler.height(best.x, best.y, best.z);
+      g.player.position.copy(planet.group.position).addScaledVector(best, planet.radius + h + 2);
+      g.player.velocity.set(0, 0, 0);
+      g.origin.update(g.player.position);
+      this.planet = planet;
+      this.dir = best;
+      await (await import('/src/world/forest/ForestAssets.js')).getForestAssets().load();
+      const { loadTerrainTextures } = await import('/src/world/terrain/TerrainTextures.js');
+      const layers = await loadTerrainTextures(g.engine.renderer);
+      console.log(`[shots] ${kind} on ${planet.descriptor.name} h01=${(h / planet.descriptor.relief).toFixed(2)} score=${bestScore.toFixed(2)} groundLayers=${layers}`);
+    },
+
+    sun(elevDeg) {
+      const planet = this.planet;
+      const target = Math.sin((elevDeg * Math.PI) / 180);
+      const star = planet.starRender ?? g.sun.position;
+      const base = star.clone().sub(planet.group.position).normalize();
+      let bestA = 0;
+      let bestE = 9;
+      for (let i = 0; i < 1440; i++) {
+        const a = (i / 1440) * Math.PI * 2;
+        const e = Math.abs(base.clone().applyAxisAngle(planet.up, a).dot(this.dir) - target);
+        if (e < bestE) { bestE = e; bestA = a; }
+      }
+      planet.spinAngle = bestA;
+      planet.sunDir.copy(base).applyAxisAngle(planet.up, bestA);
+    },
+
+    step(n, dt = 1 / 30) {
+      for (let i = 0; i < n; i++) { g.engine.elapsed += dt; g._update(dt, g.engine.elapsed); }
+    },
+
+    enter() {
+      for (const e of [...g.enemies.enemies]) g.enemies.remove(e);
+      g.player.velocity.set(0, 0, 0);
+      g.onfoot._disembark(this.planet);
+      // Stand well clear of the parked hull.
+      const a = g.onfoot.avatar;
+      const t = new V(0, 1, 0).cross(this.dir).normalize();
+      a.position.addScaledVector(t, 26);
+      this.step(4);
+    },
+
+    look(pitchDeg, yawDeg, eye) {
+      const a = g.onfoot.avatar;
+      const sun = this.planet.sunDir.clone();
+      sun.addScaledVector(a.up, -sun.dot(a.up)).normalize();
+      a.forward.copy(sun).applyAxisAngle(a.up, ((60 - yawDeg) * Math.PI) / 180);
+      a.pitch = (pitchDeg * Math.PI) / 180;
+      this.eye = eye;
+    },
+
+    /** Build every wanted terrain patch now instead of over many frames. */
+    settle() {
+      const terrain = this.planet.terrain;
+      const budget = terrain.buildBudgetMs;
+      terrain.buildBudgetMs = 1e9;
+      this.step(16);
+      terrain.buildBudgetMs = budget;
+    },
+
+    capture() {
+      g.engine.setResolutionScale(1);
+      if (this.eye) {
+        g.engine.camera.position.addScaledVector(g.onfoot.avatar.up, this.eye - 1.75);
+        g.engine.camera.updateMatrixWorld();
+      }
+      const t0 = performance.now();
+      g.engine.render ? g.engine.render() : g.engine.composer.render();
+      const gl = g.engine.renderer.getContext();
+      gl.finish();
+      const info = g.engine.renderer.info.render;
+      const data = g.engine.canvas.toDataURL('image/png');
+      console.log(`[shots] render ${(performance.now() - t0).toFixed(0)} ms, last-pass calls ${info.calls}`);
+      return data;
+    },
+  };
+});
+
+const preEval = opt('eval', null);
+let currentSite = null;
+for (const view of views) {
+  const [site, sun = '35', pitch = '-4', yaw = '0', eye = '1.75'] = view.split(':');
+  if (site !== currentSite) {
+    await page.evaluate((s) => window.__shots.site(s), site);
+    currentSite = site;
+    await page.evaluate((s) => window.__shots.sun(s), Number(sun));
+    await page.evaluate(() => { window.__shots.step(3); window.__shots.enter(); });
+    if (preEval) await page.evaluate(preEval);
+  }
+  const data = await page.evaluate(([s, p, y, e]) => {
+    window.__shots.sun(s);
+    window.__shots.look(p, y, e);
+    window.__shots.settle();
+    window.__shots.look(p, y, e);
+    window.__shots.step(1);
+    return window.__shots.capture();
+  }, [Number(sun), Number(pitch), Number(yaw), Number(eye)]);
+  const file = join(outDir, `${view.replaceAll(':', '_')}.png`);
+  writeFileSync(file, Buffer.from(data.split(',')[1], 'base64'));
+  console.log(`saved ${file}`);
+}
+await browser.close();
