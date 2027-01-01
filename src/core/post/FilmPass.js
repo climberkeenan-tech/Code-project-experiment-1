@@ -85,6 +85,8 @@ export class FilmPass extends Pass {
     this.auto = 0;
     /** The most the exposure may open up. */
     this.most = 3.8;
+    /** The average brightness to aim for; lower keeps dark worlds dark. */
+    this.key = 0.19;
     this._fresh = true;
     const small = (size, mips) => new THREE.WebGLRenderTarget(size, size, {
       type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: mips,
@@ -121,6 +123,7 @@ export class FilmPass extends Pass {
     const a = this._adapt.material.uniforms;
     a.tBefore.value = before.texture;
     a.uAuto.value = this.auto;
+    a.uRange.value.x = this.key;
     a.uRange.value.z = this.most;
     a.uRate.value = this._fresh ? 1 : 1 - Math.exp(-Math.min(deltaTime, 0.1) * 1.7);
     this._fresh = false;

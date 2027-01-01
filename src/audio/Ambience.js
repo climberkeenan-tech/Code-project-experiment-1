@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { seaKind } from '../world/Sea.js';
 
 /**
  * What a place sounds like when you stand in it: wind that rises with height,
@@ -68,6 +69,8 @@ export class Ambience {
     else this._set(this.surf, open * this.near.water * (lava ? 0.3 : 0.24 * wave), lava ? 110 : 500 + 900 * wave);
     this._set(this.hum, open * this.near.town * 0.16);
 
+    if (onFoot) this._walk(d, under);
+
     const alive = d.archetype === 'terran' || d.archetype === 'ocean';
     if (!alive || !onFoot || under) return;
     const sun = planet.sunDir.dot(_v);
@@ -84,12 +87,38 @@ export class Ambience {
     }
   }
 
+  /** A footfall each time the walker's stride puts one down. */
+  _walk(d, under) {
+    const { onfoot, audio } = this.game;
+    const phase = onfoot.explorer?.motion?.phase;
+    const pace = onfoot.avatar.velocity.length();
+    const half = Math.floor((phase ?? 0) * 2);
+    const landed = onfoot.avatar.grounded && !this._onGround;
+    this._onGround = onfoot.avatar.grounded;
+    if (phase === undefined || under || onfoot.swimming) return;
+    if ((half === this._half || pace < 0.4 || !onfoot.avatar.grounded) && !landed) return;
+    this._half = half;
+    const loud = Math.min(1, 0.45 + pace * 0.07) * between(0.8, 1.1);
+    const wading = d.hasOcean && seaKind(d) === 'water' && this.near.water === 1;
+    if (wading) return audio.playNoise({ duration: 0.28, gain: 0.16 * loud, filterFreq: 2600, filterEnd: 500, attack: 0.02, bus: 'ambient' });
+    if (this.near.town > 0.35) { // paving
+      audio.playNoise({ duration: 0.07, gain: 0.2 * loud, filterFreq: 1500, filterEnd: 240, bus: 'ambient' });
+    } else if (d.archetype === 'ice') { // the squeak of cold snow
+      audio.playNoise({ duration: 0.2, gain: 0.17 * loud, filterFreq: 3400, filterEnd: 1300, attack: 0.045, bus: 'ambient' });
+    } else if (d.archetype === 'terran' || d.archetype === 'ocean') { // grass
+      audio.playNoise({ duration: 0.15, gain: 0.13 * loud, filterFreq: 1900, filterEnd: 420, attack: 0.03, bus: 'ambient' });
+    } else { // grit
+      audio.playNoise({ duration: 0.11, gain: 0.18 * loud, filterFreq: 2300, filterEnd: 380, attack: 0.008, bus: 'ambient' });
+    }
+    audio.playTone({ freq: 74, freqEnd: 44, duration: 0.09, gain: 0.1 * loud, bus: 'ambient' });
+  }
+
   /** How close water, a height and a town are. */
   _listen(planet, d) {
     const h = planet.sampler.height(_v.x, _v.y, _v.z);
     this.near.height = Math.max(0, h);
     let water = 0;
-    if (d.hasOcean) {
+    if (d.hasOcean && seaKind(d) !== 'ice') {
       _a.set(0, 1, 0).cross(_v).normalize();
       _b.crossVectors(_v, _a);
       for (const reach of [0, 18, 45, 90]) {

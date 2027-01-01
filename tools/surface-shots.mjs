@@ -65,6 +65,7 @@ await page.keyboard.press('Enter');
 
 await page.evaluate(() => {
   const g = window.__game;
+  window.__near = new URLSearchParams(location.search).has('low');
   const V = g.player.position.constructor;
   const ARCH = { desert: 'desert', ice: 'ice', volcanic: 'volcanic', rocky: 'rocky' };
 
@@ -84,6 +85,7 @@ await page.evaluate(() => {
     switch (kind) {
       case 'forest': return near(h01, 0.18, 0.07) * near(s, 0.01, 0.03) * noise * (lat < 0.45 ? 1 : 0);
       case 'meadow': return near(h01, 0.14, 0.06) * near(s, 0.01, 0.03) * (1 - noise) * (lat < 0.45 ? 1 : 0);
+      case 'volcanic': if (window.__near) return near(h, 5, 3) * near(s, 0.01, 0.04); return near(h01, 0.2, 0.15) * near(s, 0.02, 0.05);
       case 'shore': return near(h, 3, 1.2) * near(s, 0.01, 0.04) * (lat < 0.45 ? 1 : 0);
       case 'mountain': return near(h01, 0.55, 0.12) * near(s, 0.08, 0.08) * (lat < 0.5 ? 1 : 0);
       case 'cliff': return near(h01, 0.35, 0.2) * near(s, 0.35, 0.12) * (lat < 0.5 ? 1 : 0);
@@ -231,6 +233,9 @@ await page.evaluate(() => {
 
     /** Build every wanted terrain patch now instead of over many frames. */
     settle() {
+      // Let the air fill with whatever is in it here.
+      const weather = g.systems.find((x) => x.name === 'weather')?.system;
+      for (let i = 0; i < 90 && weather; i++) weather.update(1 / 15, (g.engine.elapsed += 1 / 15));
       const terrain = this.planet.terrain;
       const budget = terrain.buildBudgetMs;
       terrain.buildBudgetMs = 1e9;

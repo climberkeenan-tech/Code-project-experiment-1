@@ -174,6 +174,7 @@ export class Sun {
       film.auto = low;
       // Under a black sky the meter reads far too dark; don't chase it.
       film.most = d.hasAtmosphere ? 3.8 : 0.8;
+      film.key = d.exposureKey ?? 0.19;
       const settled = THREE.MathUtils.clamp((1.15 - ctx.altitude / shell - 1) * 10, 0, 1);
       moonlit = d.hasAtmosphere ? settled * THREE.MathUtils.smoothstep(-elevation, 0.11, 0.24) : 0;
       if (moonlit > 0) this._sunDir.copy(nearPlanet.sunDir).addScaledVector(up, -2 * elevation).negate();

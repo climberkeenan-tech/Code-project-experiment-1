@@ -23,7 +23,7 @@ let pattern = null;
  * height; A: distance to the nearest edge in a cell pattern, for foam, cracks
  * in ice, and the glowing seams between plates of lava.
  */
-function seaPattern() {
+export function seaPattern() {
   if (pattern) return pattern;
   const size = 256;
   const data = new Uint8Array(size * size * 4);

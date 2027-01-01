@@ -3,6 +3,7 @@ import { YIELD } from '../economy/Rarity.js';
 import { clamp, damp, lerp } from '../core/math/noise.js';
 import { SurfaceScatter } from './SurfaceScatter.js';
 import { Explorer } from './Explorer.js';
+import { SEA_LEVEL, seaKind } from '../world/Sea.js';
 
 /**
  * On-foot mode, seen over the explorer's shoulder (V switches to first person).
@@ -71,6 +72,9 @@ export class OnFootController {
     /** 0..1 breath meter; drains underwater, drowning drops your ore. */
     this.air = 1;
     this.swimming = false;
+    /** 0 fine … 1 burned, while standing in lava. */
+    this.heat = 0;
+    this._dry = new THREE.Vector3();
     this.eyeUnder = false;
     /**
      * Ore dropped on drowning: floats at the surface where you sank,
@@ -187,21 +191,40 @@ export class OnFootController {
       this._sentAir = this.air;
       this.game.events.emit('onfoot:air', { air01: this.air, under: this.eyeUnder });
     }
-    if (this.air <= 0) this._drown();
+    if (this.air <= 0) this._perish();
   }
 
-  _drown() {
+  /** Lava: a moment to jump back out, then you wake up by the ship. */
+  _feelHeat(dt, depth, ground) {
+    if (depth < 0.04) {
+      this.heat = Math.max(0, this.heat - dt / 2);
+      if (ground > SEA_LEVEL + 0.3) this._dry.copy(this.avatar.position).sub(this.planet.group.position);
+      return;
+    }
+    const before = this.heat;
+    this.heat += dt / 1.5;
+    if (Math.floor(before * 5) !== Math.floor(this.heat * 5)) {
+      this.game.events.emit('onfoot:burning', this.heat);
+      this.game.audio?.playNoise?.({ duration: 0.35, gain: 0.3, filterFreq: 5200, filterEnd: 900 });
+    }
+    if (this.heat >= 1) this._perish('lava');
+  }
+
+  /** @param {'water'|'lava'} [where] */
+  _perish(where = 'water') {
     const game = this.game;
     const player = game.player;
     const a = this.avatar;
     const planet = this.planet;
 
-    // Your ore floats to the surface where you sank, in a glowing bag.
+    // Your ore waits in a glowing bag: afloat where you sank, or on the last
+    // solid ground before the lava.
     const inv = player.inventory;
     if (Object.keys(inv).some((k) => inv[k] > 0)) {
       const center = planet.group.position;
-      const up = this._tmp.copy(a.position).sub(center).normalize().clone();
-      const local = up.clone().multiplyScalar(planet.radius + 0.9);
+      const lava = where === 'lava' && this._dry.lengthSq() > 0;
+      const up = (lava ? this._tmp.copy(this._dry) : this._tmp.copy(a.position).sub(center)).normalize().clone();
+      const local = up.clone().multiplyScalar(lava ? this._dry.length() + 0.9 : planet.radius + 0.9);
       const mesh = new THREE.Mesh(
         new THREE.OctahedronGeometry(0.9, 0),
         new THREE.MeshStandardMaterial({
@@ -222,9 +245,10 @@ export class OnFootController {
     // Wake up back at the ship — no ships lost, just your dropped cargo.
     this._standByShip();
     this.air = 1;
+    this.heat = 0;
     this.eyeUnder = false;
 
-    game.events.emit('onfoot:drowned');
+    game.events.emit('onfoot:drowned', where);
     game.events.emit('onfoot:air', { air01: 1, under: false });
     game.audio?.playNoise?.({ duration: 0.7, gain: 0.4, filterFreq: 300, filterEnd: 60 });
   }
@@ -363,7 +387,8 @@ export class OnFootController {
     this._right.crossVectors(a.forward, a.up).normalize();
 
     // Swimming? (too deep to stand)
-    const hasOcean = planet.descriptor.hasOcean;
+    const sea = planet.descriptor.hasOcean ? seaKind(planet.descriptor) : null;
+    const hasOcean = sea === 'water' || sea === 'lava'; // ice carries you
     const seaLevel = planet.radius + 0.5;
     let radial = this._tmp.copy(a.position).sub(center).length();
     this.swimming = hasOcean && radial <= seaLevel - FLOAT_DEPTH + (this.swimming ? 0.12 : 0);
@@ -437,7 +462,9 @@ export class OnFootController {
     this._tmp.copy(a.position).sub(center);
     const rNow = this._tmp.length();
     this._tmp.divideScalar(rNow);
-    const groundH = planet.sampler.height(this._tmp.x, this._tmp.y, this._tmp.z);
+    const bed = planet.sampler.height(this._tmp.x, this._tmp.y, this._tmp.z);
+    const groundH = sea === 'ice' ? Math.max(bed, SEA_LEVEL) : bed;
+    this._feelHeat(dt, sea === 'lava' ? planet.radius + SEA_LEVEL - rNow : -1, groundH);
     const surfaceR = planet.radius + groundH;
     // Going downhill the feet keep to the ground instead of skipping off it.
     const follow = a.grounded && a.vVel <= 0 ? 0.35 : 0;

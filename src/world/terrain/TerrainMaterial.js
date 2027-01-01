@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { applyAtmosphericHaze } from '../hazeShader.js';
 import { getTerrainTextureUniforms } from './TerrainTextures.js';
+import { SEA_LEVEL, seaKind, seaPattern } from '../Sea.js';
 
 /**
  * Planet ground material: a MeshStandardMaterial whose albedo, normal,
@@ -33,6 +34,8 @@ const PARS = /* glsl */ `
   uniform vec3 uTerrainCenter;
   uniform float uNatural;
   uniform float uVegetated;
+  uniform sampler2D uSea;
+  uniform float uMolten; // radius of the lava sea; 0 where there is none
   varying vec4 vBiome;
   varying vec3 vTerrainWorld;
 
@@ -168,6 +171,32 @@ const SPLAT = /* glsl */ `
   diffuseColor.rgb = tAlbedo;
 
   float bumpK = mix(1.15, 0.55, fFar);
+  // --- Lava showing through cracked basalt: near the sea, and in hot patches ---
+  vec3 tGlow = vec3(0.0);
+  if (uMolten > 0.0) {
+    float above = length(tLocal) - uMolten;
+    float hot = max(smoothstep(0.58, 0.8, tNoise(tLocal * 0.0042 + 3.0)) * (1.0 - smoothstep(40.0, 130.0, above)), smoothstep(12.0, 0.5, above) * (0.35 + 0.65 * smoothstep(0.3, 0.6, tN2)));
+    hot *= 1.0 - smoothstep(0.1, 0.3, slopeN);
+    if (hot > 0.01) {
+      float foot = max(length(tDx), length(tDy));
+      vec3 warp = (vec3(tN1, tN2, tPatch) - 0.5) * 1.6;
+      float big = 0.0, fine = 0.0;
+      vec3 q = (tLocal + warp) / 74.0, qx = tDx / 74.0, qy = tDy / 74.0;
+      if (tGroundAxis.x > 0.02) { big += textureGrad(uSea, q.zy, qx.zy, qy.zy).a * tGroundAxis.x; fine += textureGrad(uSea, q.zy * 4.3, qx.zy * 4.3, qy.zy * 4.3).a * tGroundAxis.x; }
+      if (tGroundAxis.y > 0.02) { big += textureGrad(uSea, q.xz, qx.xz, qy.xz).a * tGroundAxis.y; fine += textureGrad(uSea, q.xz * 4.3, qx.xz * 4.3, qy.xz * 4.3).a * tGroundAxis.y; }
+      if (tGroundAxis.z > 0.02) { big += textureGrad(uSea, q.xy, qx.xy, qy.xy).a * tGroundAxis.z; fine += textureGrad(uSea, q.xy * 4.3, qx.xy * 4.3, qy.xy * 4.3).a * tGroundAxis.z; }
+      // Ragged edges: pebbles and small cracks break the line.
+      float wide = (0.025 + 0.075 * hot * hot) * (0.45 + 1.1 * tN1);
+      big += (tAlbedo.g / max(vColor.g, 0.01) - 1.0) * 0.012;
+      float seam = mix(smoothstep(wide, wide * 0.3, big), wide * 1.3, smoothstep(0.3, 2.2, foot));
+      float thin = mix(smoothstep(0.11, 0.02, fine), 0.12, smoothstep(0.05, 0.4, foot)) * smoothstep(0.35, 0.9, hot) * 0.5;
+      float heat = max(seam, thin) * hot * (0.55 + 0.45 * tNoise(tLocal * 0.11 + 31.0));
+      float warmth = smoothstep(0.5, 0.0, big) * hot;
+      tGlow = vec3(2.4, 0.5, 0.08) * (heat * heat * 2.2 + heat * 0.25 + warmth * warmth * 0.035);
+      diffuseColor.rgb *= 1.0 - 0.6 * warmth;
+    }
+  }
+
   vec3 tNormalW = normalize(tGeoN + (tBump - tGeoN * dot(tBump, tGeoN)) * bumpK);
 `;
 
@@ -191,6 +220,8 @@ export function createTerrainMaterial(descriptor, hazeUniforms) {
     uTerrainCenter: hazeUniforms.uPlanetCenter,
     uNatural: { value: NATURAL[descriptor.archetype] ?? 0.1 },
     uVegetated: { value: vegetated ? 1 : 0 },
+    uSea: { value: seaPattern() },
+    uMolten: { value: descriptor.hasOcean && seaKind(descriptor) === 'lava' ? descriptor.radius + SEA_LEVEL : 0 },
   };
 
   material.onBeforeCompile = (shader, renderer) => {
@@ -208,6 +239,7 @@ export function createTerrainMaterial(descriptor, hazeUniforms) {
       .replace('#include <common>', `#include <common>\n${PARS}`)
       .replace('#include <color_fragment>', SPLAT)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(tRough, 0.35, 1.0);')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += tGlow;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(tNormalW, 0.0)).xyz);')
       .replace('#include <aomap_fragment>', `
         reflectedLight.indirectDiffuse *= tAo;

@@ -139,6 +139,7 @@ export class PlayerShip extends ShipBase {
       this.velocity.multiplyScalar(Math.exp(-6 * dt));
       this.position.addScaledVector(this.velocity, dt);
       this.updateDefense(dt);
+      this.glow.update(-0.25, 0, elapsed); // engines off
       return;
     }
 
@@ -232,7 +233,8 @@ export class PlayerShip extends ShipBase {
     this.visual.rotation.z = lerp(this.visual.rotation.z, this.angularRates.y * 0.55, damp(6, dt));
     this.visual.rotation.x = lerp(this.visual.rotation.x, this.angularRates.x * 0.1, damp(6, dt));
 
-    this.glow.update(this._throttleSmooth, this._boostBlend, elapsed);
+    const parked = this.game.universe?.playerContext.grounded && this._throttleSmooth < 0.05;
+    this.glow.update(parked ? -0.17 : this._throttleSmooth, this._boostBlend, elapsed);
   }
 
   /**

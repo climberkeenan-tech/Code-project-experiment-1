@@ -293,15 +293,16 @@ export function generateDescriptor(seed, archetype) {
       d.gravity *= 1.1;
       d.scatterColor.set(0.5, 0.22, 0.1);
       d.hazeColor = new THREE.Color(0.55, 0.28, 0.16);
-      d.hazeDensity = 1.4;
+      d.hazeDensity = 0.6;
+      d.exposureKey = 0.085; // black rock should look black
       d.palette = {
         shallow: new THREE.Color(1.4, 0.35, 0.05), // cooling crust rim
-        beach: jitterColor(0.25, 0.14, 0.1),
-        low: jitterColor(0.2, 0.15, 0.13),
-        mid: jitterColor(0.16, 0.12, 0.11),
-        high: jitterColor(0.3, 0.22, 0.18),
-        steep: jitterColor(0.1, 0.08, 0.08),
-        cap: jitterColor(0.35, 0.3, 0.28),
+        beach: jitterColor(0.05, 0.043, 0.042), // black sand and basalt
+        low: jitterColor(0.062, 0.055, 0.054),
+        mid: jitterColor(0.075, 0.064, 0.06),
+        high: jitterColor(0.12, 0.095, 0.084),
+        steep: jitterColor(0.045, 0.04, 0.04),
+        cap: jitterColor(0.2, 0.17, 0.155),
         capThreshold: 0.97,
       };
       d.clouds = { coverage: rng.range(0.3, 0.5), color: new THREE.Color(0.32, 0.26, 0.24), speed: 0.012 };

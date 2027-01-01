@@ -312,8 +312,10 @@ export class HUD {
         meter.innerHTML = html;
       }
     });
-    game.events.on('onfoot:drowned', () => {
-      this.showBanner('You Drowned', 'your ore floats where you sank — swim back for the amber marker', 4);
+    game.events.on('onfoot:burning', () => { this._vignette = 1; });
+    game.events.on('onfoot:drowned', (where) => {
+      if (where === 'lava') this.showBanner('Too Hot', 'your suit brought you back · your ore is at the edge of the lava', 4);
+      else this.showBanner('You Drowned', 'your ore floats where you sank · swim back for the amber marker', 4);
     });
     game.events.on('onfoot:left', () => {
       this.refs.underwater.classList.remove('visible');
