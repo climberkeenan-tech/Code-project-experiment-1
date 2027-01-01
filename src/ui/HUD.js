@@ -70,8 +70,10 @@ export class HUD {
       </div>
       <div class="hud-left">
         <div class="hud-goal" data-el="goal"><span class="hud-label">Objective</span><b data-el="goalTitle"></b><i data-el="goalHint"></i></div>
+        <div class="hud-goal job" data-el="job"><span class="hud-label">Job</span><b data-el="jobTitle"></b><i data-el="jobHint"></i></div>
         <div class="hud-comms" data-el="comms"></div>
       </div>
+      <div class="hud-toasts" data-el="toasts"></div>
       <div class="hud-alert" data-el="alert"></div>
       <div class="hud-prompt" data-el="prompt"></div>
       <div class="hud-talk" data-el="talk"><b data-el="talkName"></b><i data-el="talkTitle"></i><p data-el="talkText"></p></div>
@@ -142,6 +144,13 @@ export class HUD {
       this.refs.goal.classList.add('visible');
       this.refs.goal.classList.toggle('done', done);
     });
+    game.events.on('job:goal', (goal) => {
+      this.refs.job.classList.toggle('visible', !!goal);
+      if (!goal) return;
+      this._setText('jobTitle', goal.title);
+      this._setText('jobHint', goal.hint);
+      this.refs.job.classList.toggle('done', goal.done);
+    });
     game.events.on('guide:finished', ({ credits }) => {
       setTimeout(() => this.refs.goal.classList.remove('visible'), 1800);
       this.showBanner('The Frontier Is Yours', `first flight complete · +${credits} cr`, 5);
@@ -154,8 +163,10 @@ export class HUD {
       this.showBanner('★ THE LEVIATHAN HAS FALLEN ★', 'the enemy hub is destroyed', 6);
     });
     game.events.on('combat:reward', ({ credits, name }) => {
-      if (credits > 0) this.showBanner(`+${credits} cr`, `${name} destroyed`, 1.6);
+      if (credits > 0) this.toast(`${name} destroyed`, `+${credits} cr`);
     });
+    game.events.on('onfoot:mined', ({ rarity, count }) => this.toast(rarity.name, `+${count}`, `#${rarity.color.toString(16).padStart(6, '0')}`));
+    game.events.on('ore:sold', ({ credits }) => this.toast('Ore sold', `+${credits} cr`));
     this._missileWarn = false;
     /** Radio lines waiting for air time. */
     this._comms = [];
@@ -403,6 +414,19 @@ export class HUD {
     this._bannerTimer = seconds;
   }
 
+  /** A small gain or event, stacked on the right for a moment. */
+  toast(text, amount = '', color = '#ffd479') {
+    const el = document.createElement('div');
+    el.append(text, ' ');
+    const b = document.createElement('b');
+    b.textContent = amount;
+    b.style.color = color;
+    el.append(b);
+    this.refs.toasts.append(el);
+    while (this.refs.toasts.children.length > 4) this.refs.toasts.firstChild.remove();
+    setTimeout(() => el.remove(), 3200);
+  }
+
   /** Show/hide the blinking alert line (empty string hides). */
   setAlert(text) {
     if (this._last.alertText === text) return;
@@ -486,7 +510,7 @@ export class HUD {
 
     // Hyperdrive readout (flight only).
     const warp = this.game.warp;
-    if (!onfoot && warp && warp.target) {
+    if (!onfoot && warp && warp.target && !warp.atTarget) {
       const name = warp.target.descriptor.name;
       if (warp.state === 'charging') {
         this._setText('warp', `HYPERDRIVE CHARGING ${Math.round(warp.charge01 * 100)}%`);

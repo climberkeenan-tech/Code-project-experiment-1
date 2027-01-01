@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { JOB_ROLES } from '../missions/TownJobs.js';
 import { Rng } from '../core/math/rng.js';
 import { castPerson, ROLES } from '../world/town/factions.js';
 import { peopleClips, preload, spawnModel } from './LifeAssets.js';
@@ -34,7 +35,7 @@ export class Colonists {
       ...castPerson(post.role, rng), post, x: post.x, z: post.z, yaw: post.yaw, homeYaw: post.yaw, pose: post.pose,
     }));
     const mobile = game.engine.isMobile;
-    if (mobile) this.people = this.people.filter((p, i) => p.post.group || ROLES[p.role].shop || i % 2 === 0);
+    if (mobile) this.people = this.people.filter((p, i) => p.post.group || ROLES[p.role].shop || JOB_ROLES[p.role] || i % 2 === 0);
     for (let i = 0; i < (mobile ? WALKERS.mobile : WALKERS.desktop); i++) {
       // Everyone starts on a corner of their own.
       const at = (i * 5 + rng.int(0, 2)) % town.nodes.length;

@@ -41,7 +41,7 @@ export class Reinforcements {
       // already streaming endless replacements out of its hangars.
       if (ship.hubGuard) return;
       // Mission kills don't call for revenge — the contract is the fight.
-      if (game.missions?.active) return;
+      if (game.missions?.active || ship.jobTarget) return;
       this.fight ??= { reserves: Math.min(8, this._hostiles() + 1), kills: 0, worth: 0 };
       const { fight } = this;
       fight.kills++;

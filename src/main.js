@@ -17,6 +17,7 @@ import { CrewManager } from './crew/CrewManager.js';
 import { FleetSystem } from './fleet/FleetSystem.js';
 import { MissionSystem } from './missions/MissionSystem.js';
 import { FirstSteps } from './missions/FirstSteps.js';
+import { TownJobs } from './missions/TownJobs.js';
 import { Pickups } from './combat/Pickups.js';
 import { Explosions } from './fx/Explosions.js';
 import { ChaseCamera } from './camera/ChaseCamera.js';
@@ -40,6 +41,7 @@ import { SaveGame } from './core/SaveGame.js';
 import { Progression } from './core/Progression.js';
 import { ShipSounds } from './audio/ShipSounds.js';
 import { Music } from './audio/Music.js';
+import { Ambience } from './audio/Ambience.js';
 import { HUD } from './ui/HUD.js';
 import { Radar } from './ui/Radar.js';
 import { TargetOverlay } from './ui/TargetOverlay.js';
@@ -142,6 +144,9 @@ game.addSystem('missions', new MissionSystem(game));
 // --- First flight: a new pilot's goals, one at a time ---
 game.addSystem('guide', new FirstSteps(game));
 
+// --- Work given out by the people in the towns ---
+game.addSystem('jobs', new TownJobs(game));
+
 const explosions = new Explosions(game);
 game.explosions = explosions;
 game.addSystem('explosions', explosions);
@@ -170,6 +175,7 @@ game.addSystem('galaxies', new Galaxies(game));
 // --- Audio + UI ---
 game.addSystem('ship-sounds', new ShipSounds(game));
 game.addSystem('music', new Music(game));
+game.addSystem('ambience', new Ambience(game));
 const hud = new HUD(game);
 game.addSystem('hud', hud);
 game.addSystem('radar', new Radar(game, hud.refs.radar));

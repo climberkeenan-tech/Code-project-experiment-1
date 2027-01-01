@@ -34,6 +34,9 @@ export const RARITIES = [
   { id: 'gold',   name: 'Aurum Core',   value: 500, weight: 0.6,  color: 0xffcf4a, emissive: 2.2 }, // weight buffed: gold is findable now
 ];
 
+/** Pieces one rock breaks into; the plainer the ore, the more of it. */
+export const YIELD = { gray: 4, green: 3, blue: 2 };
+
 /** Fast lookup by id. */
 export const RARITY_BY_ID = Object.fromEntries(RARITIES.map((r) => [r.id, r]));
 

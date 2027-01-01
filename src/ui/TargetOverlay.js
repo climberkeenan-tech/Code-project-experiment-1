@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { clamp } from '../core/math/noise.js';
 
 /**
  * Combat target overlay: red brackets around on-screen hostiles (with class,
@@ -66,6 +67,17 @@ export class TargetOverlay {
 
     this._drawTowns(ctx, game);
 
+    if (game.mode === 'onfoot') {
+      const { near } = game.settlements ?? {};
+      for (const { person, label } of game.jobs?.markers() ?? []) {
+        if (!person.body) continue;
+        near.town.point(person.x, person.z, this._toObj).add(near.planet.group.position).addScaledVector(near.dir, 2.15);
+        const p = this._screen(this._toObj, game.engine.camera);
+        const far = this._toObj.distanceTo(game.engine.camera.position);
+        if (p.onScreen && far < 70) this._label(ctx, p.x, p.y, label, `rgba(255,212,121,${far < 50 ? 0.95 : 0.95 * (70 - far) / 20})`, 0);
+      }
+    }
+
     // On foot: the overlay's jobs are "where did I park?" and "where did my
     // ore sink?" — markers plus edge arrows so explorers never get lost.
     if (game.mode === 'onfoot') {
@@ -79,10 +91,10 @@ export class TargetOverlay {
         ctx.arc(p.x, p.y, 10 + 2 * Math.sin(elapsed * 3), 0, Math.PI * 2);
         ctx.stroke();
         const dist = player.position.distanceTo(cam.position);
-        this._label(ctx, p.x, p.y - 18, `YOUR SHIP · ${Math.round(dist)} m`, style, 0);
+        this._label(ctx, p.x, p.y - 18, `Ship · ${Math.round(dist)} m`, style, 0);
       } else {
         this._drawArrow(ctx, p.x, p.y, style);
-        this._label(ctx, this.w / 2, 34, '⬥ ship is off-screen — follow the arrow', style, 0);
+        this._label(ctx, clamp(p.x, 60, this.w - 60), p.y, `Ship · ${Math.round(player.position.distanceTo(cam.position))} m`, style, p.y > this.h / 2 ? -18 : 26);
       }
 
       // Dropped ore (drowning): amber marker where the bag floats.
@@ -198,7 +210,7 @@ export class TargetOverlay {
 
     // --- Warp destination marker (navigation aid; N hides it) ---
     const warp = game.warp;
-    if (warp && warp.target && !game.navHidden) {
+    if (warp && warp.target && !game.navHidden && !warp.atTarget) {
       const p = this._screen(warp.target.group.position, cam);
       const style = 'rgba(134,231,255,0.95)';
       if (!p.onScreen) {

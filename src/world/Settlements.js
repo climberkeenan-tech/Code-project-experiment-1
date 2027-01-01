@@ -155,6 +155,8 @@ export class Settlements {
   }
 
   promptFor(person) {
+    const work = this.game.jobs?.promptFor(person, this.near, this.talking === person);
+    if (work) return work;
     if (ROLES[person.role].shop) return this.talking === person ? 'Press E — Browse the shop' : `Press E — Talk to ${person.name}`;
     return this.talking === person ? 'Press E — Keep talking' : `Press E — Talk to ${person.name}`;
   }
@@ -170,7 +172,7 @@ export class Settlements {
     this.talking = person;
     people.speaking = person;
     this._talkFor = 9;
-    this.game.events.emit('dialogue:line', { name: person.name, title: `${person.title}, ${faction.name}`, text: people.lineFrom(person), color: faction.color });
+    this.game.events.emit('dialogue:line', { name: person.name, title: `${person.title}, ${faction.name}`, text: this.game.jobs?.talk(person, this.near) ?? people.lineFrom(person), color: faction.color });
   }
 
   _endTalk(dt, self) {

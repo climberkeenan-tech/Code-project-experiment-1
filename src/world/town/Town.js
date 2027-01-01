@@ -317,6 +317,8 @@ export class Town {
     circleOf(38.5, -2.8, 0.7, [['talk2', 'officer'], ['listen', 'engineer']]);
     this.posts.push({ x: 1.6, z: 40.4, yaw: 0.05, pose: 'work', role: 'engineer' });
     this.posts.push({ x: 39.5, z: 4.2, yaw: Math.PI / 2, pose: 'stand', role: 'guard' });
+    this.posts.push({ x: 41, z: -4.4, yaw: -Math.PI / 2, pose: 'stand', role: 'officer' });
+    this.posts.push({ x: 2.7, z: -25, yaw: 0, pose: 'stand', role: 'scientist' });
     circleOf(...polar(14, 190), 0.7, [['talk', 'medic'], ['f_talk', 'scientist']]);
 
     // --- Meshes ---

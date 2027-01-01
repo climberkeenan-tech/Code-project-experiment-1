@@ -14,7 +14,7 @@
 }
 
 :root {
-  --hud-accent: #86e7ff;
+  --hud-accent: #a6ecff;
   --hud-accent-dim: rgba(134, 231, 255, 0.35);
   --hud-accent-faint: rgba(134, 231, 255, 0.12);
   --hud-warn: #ffb454;
@@ -42,6 +42,10 @@
   overflow: hidden;
 }
 #ui-root button, #ui-root input { font-family: inherit; }
+
+/* Readable over snow and bright sky as well as over space. */
+.hud { text-shadow: 0 0 2px rgba(2, 6, 12, 0.85), 0 1px 5px rgba(2, 6, 12, 0.7); }
+.hud .hud-bar { background: rgba(4, 12, 20, 0.5); }
 
 /* ---------- shared bits ---------- */
 
@@ -118,7 +122,6 @@
   font-size: 13px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  text-shadow: 0 0 8px var(--hud-accent-dim);
 }
 .hud-location .sub {
   font-size: 10px;
@@ -131,7 +134,6 @@
   font-size: 12px;
   font-family: var(--hud-mono);
   color: #ffd479;
-  text-shadow: 0 0 8px rgba(255, 212, 121, 0.35);
 }
 .hud-location .resources {
   margin-top: 3px;
@@ -171,7 +173,6 @@
 .hud-flight .speed {
   font-size: 22px;
   font-family: var(--hud-mono);
-  text-shadow: 0 0 10px var(--hud-accent-dim);
 }
 .hud-flight .speed small { font-size: 10px; opacity: 0.6; letter-spacing: 0.1em; }
 .hud-flight .alt {
@@ -353,6 +354,31 @@
 .hud-comms.hostile { border-color: var(--hud-danger); }
 .hud-comms.hostile b { color: var(--hud-danger); }
 
+/* ---------- small gains (right) ---------- */
+
+.hud-toasts {
+  position: absolute;
+  right: calc(12px + var(--safe-r));
+  top: calc(150px + var(--safe-t));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+.hud-toasts div {
+  padding: 4px 11px;
+  border-right: 2px solid #ffd479;
+  background: linear-gradient(270deg, rgba(6, 12, 20, 0.66), rgba(6, 12, 20, 0.08));
+  font-size: 13.5px;
+  color: #e6eef3;
+  animation: toast 3.2s ease forwards;
+}
+@keyframes toast {
+  0% { opacity: 0; transform: translateX(8px); }
+  6%, 82% { opacity: 1; transform: none; }
+  100% { opacity: 0; }
+}
+
 /* ---------- combat target overlay ---------- */
 
 .hud-targets {
@@ -378,7 +404,6 @@
   font-size: 12px;
   letter-spacing: 0.18em;
   text-transform: uppercase;
-  text-shadow: 0 0 8px var(--hud-accent-faint);
   opacity: 0;
   transition: opacity 0.15s ease;
   white-space: nowrap;
@@ -386,6 +411,7 @@
 .hud-prompt.visible { opacity: 1; }
 
 /* Ship gauges and the gunsight make no sense on foot. */
+.on-foot .hud-status,
 .on-foot .hud-meters,
 .on-foot .hud-crosshair,
 .on-foot .hud-flight { display: none; }
@@ -421,7 +447,6 @@
   font-weight: 500;
   letter-spacing: 0.03em;
   color: #d5f3ff;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
   white-space: pre;
 }
 
@@ -434,7 +459,6 @@
   font-weight: 500;
   letter-spacing: 0.03em;
   color: #8fe1b0;
-  text-shadow: 0 0 8px rgba(143, 225, 176, 0.4);
   white-space: nowrap;
   opacity: 0;
   transition: opacity 0.15s ease;
@@ -804,7 +828,6 @@
   font-size: 15px;
   letter-spacing: 0.22em;
   text-transform: uppercase;
-  text-shadow: 0 0 10px var(--hud-accent-dim);
 }
 .shop-credits { font-family: var(--hud-mono); color: #ffd479; font-size: 14px; }
 .shop-close {

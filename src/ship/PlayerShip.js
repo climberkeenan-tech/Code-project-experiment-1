@@ -194,7 +194,8 @@ export class PlayerShip extends ShipBase {
         ? input.throttle * TUNING.accelForward
         : input.throttle * TUNING.accelReverse;
       this._thrust.set(
-        input.strafeX * TUNING.accelStrafe,
+        // Landed, Q and E don't slide the ship: E opens the hatch.
+        this.game.universe?.playerContext.grounded ? 0 : input.strafeX * TUNING.accelStrafe,
         input.strafeY * TUNING.accelStrafe,
         -forwardAccel, // ship forward is -Z
       ).multiplyScalar(boostAccel * engineMult);

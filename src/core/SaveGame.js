@@ -44,7 +44,7 @@ export class SaveGame {
     // Progression-changing moments trigger a (debounced) save.
     const events = [
       'poi:discovered', 'enemy:killed', 'player:respawned', 'pickup:collected',
-      'shop:purchase', 'crew:changed', 'ship:changed', 'onfoot:left', 'fleet:ship-lost', 'mission:completed',
+      'shop:purchase', 'crew:changed', 'ship:changed', 'onfoot:left', 'fleet:ship-lost', 'mission:completed', 'job:changed',
     ];
     for (const event of events) {
       game.events.on(event, () => this.requestSave());
@@ -137,6 +137,8 @@ export class SaveGame {
       this.game.guide.step = typeof data.guide === 'number' ? data.guide : 99;
     }
 
+    this.game.jobs?.restore(data.jobs);
+
     // Accept both the legacy `discovered` and the v2 `discoveredSites`.
     const sites = Array.isArray(data.discoveredSites) ? data.discoveredSites
       : Array.isArray(data.discovered) ? data.discovered : null;
@@ -162,6 +164,7 @@ export class SaveGame {
       xp: this.game.progression?.xp ?? 0,
       missionIndex: this.game.missions?.index ?? 0,
       guide: this.game.guide?.step ?? 99,
+      jobs: this.game.jobs?.serialize(),
       discoveredSites: this.game.poi
         ? this.game.poi.sites.filter((s) => s.discovered).map((s) => s.id)
         : [],

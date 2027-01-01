@@ -51,6 +51,7 @@ export class Progression {
     game.events.on('mission:completed', ({ reward }) => {
       if (reward > 0) this.addXp(6 * Math.sqrt(reward));
     });
+    game.events.on('job:completed', ({ reward }) => this.addXp(6 * Math.sqrt(reward)));
     game.events.on('ore:sold', ({ credits }) => {
       if (credits > 0) this.addXp(2 * Math.sqrt(credits));
     });

@@ -172,6 +172,7 @@ export class QuadtreeSphere {
   update(cameraLocal) {
     this.frame++;
     this._camLocal.copy(cameraLocal);
+    this._orbit = cameraLocal.lengthSq() > (this.radius * 1.25) ** 2;
     for (const root of this.roots) {
       this._visit(root);
     }
@@ -181,9 +182,9 @@ export class QuadtreeSphere {
   _visit(node) {
     node.lastWantedFrame = this.frame;
     const dist = this._camLocal.distanceTo(node.centerPos);
-    // The coarsest levels split early: from orbit they are what coastlines and
-    // the horizon are made of.
-    const reach = this.splitFactor * (node.level < 3 ? 1.7 : 1);
+    // From orbit the coarsest levels split early: coastlines and the edge of
+    // the disc are made of them.
+    const reach = this.splitFactor * (this._orbit && node.level < 3 ? 1.7 : 1);
     const wantSplit = node.level < this.maxDepth && dist < node.worldSize * reach;
 
     if (wantSplit) {

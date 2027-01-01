@@ -71,7 +71,7 @@ export const ROLES = {
     lines: [
       'Keep your weapons cold inside the lamps and we’ll get along fine.',
       'The Obsidian Leviathan is out there somewhere. Its garrison never runs dry, so don’t stay for the whole fight.',
-      'For every raider you shoot down, two more come looking. Know when to warp out.',
+      'Shoot down one raider and friends come looking. Break the whole pack and they stay gone.',
     ],
   },
   officer: {

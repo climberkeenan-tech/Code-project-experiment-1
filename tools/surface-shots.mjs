@@ -58,9 +58,9 @@ page.on('console', (m) => {
 page.on('pageerror', (e) => console.log(`[pageerror] ${e.message}`));
 
 await page.goto(url);
-await page.waitForFunction(() => window.__game
-  && document.querySelector('.model-loading.done'), null, { polling: 250 });
-await page.evaluate(() => window.__game.engine.stop());
+// Stop drawing at once, or the slow renderer starves the loaders.
+await page.waitForFunction(() => window.__game && (window.__game.engine.stop(), 1), null, { polling: 50 });
+await page.waitForFunction(() => document.querySelector('.model-loading.done'), null, { polling: 250 });
 await page.keyboard.press('Enter');
 
 await page.evaluate(() => {

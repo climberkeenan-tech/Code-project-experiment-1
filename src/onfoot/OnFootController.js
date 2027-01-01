@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { YIELD } from '../economy/Rarity.js';
 import { clamp, damp, lerp } from '../core/math/noise.js';
 import { SurfaceScatter } from './SurfaceScatter.js';
 import { Explorer } from './Explorer.js';
@@ -320,7 +321,8 @@ export class OnFootController {
     const game = this.game;
     const inv = game.player.inventory;
     const id = rock.rarity.id;
-    inv[id] = (inv[id] || 0) + 1;
+    const count = YIELD[id] ?? 1;
+    inv[id] = (inv[id] || 0) + count;
     this.scatter.removeRock(rock);
     // Turn to it and crouch.
     this._tmp.copy(rock.localPos).add(this.planet.group.position).sub(this.avatar.position);
@@ -333,7 +335,7 @@ export class OnFootController {
     const base = 500 + Math.min(rock.rarity.value, 500) * 1.2;
     game.audio?.playTone?.({ type: 'triangle', freq: base, freqEnd: base * 1.5, duration: 0.16, gain: 0.2 });
     game.events.emit('pickup:collected', { rarity: id });
-    game.events.emit('onfoot:mined', { rarity: rock.rarity });
+    game.events.emit('onfoot:mined', { rarity: rock.rarity, count });
   }
 
   // --- Movement on the sphere ---

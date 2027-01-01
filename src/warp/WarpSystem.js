@@ -46,6 +46,12 @@ export class WarpSystem {
     return this.state === 'cruise';
   }
 
+  /** Already flying low over the chosen world: no need to point at it. */
+  get atTarget() {
+    const ctx = this.game.universe?.playerContext;
+    return !!this.target && ctx?.planet === this.target && ctx.altitude < 2500 && !this.engaged;
+  }
+
   /**
    * Everything the hyperdrive can lock and auto-drop on: every planet plus
    * the Obsidian Leviathan fortress (a planet-shaped nav adapter) while it
@@ -83,6 +89,14 @@ export class WarpSystem {
     const ctx = g.universe?.playerContext;
     if (ctx && (ctx.inAtmosphere || ctx.grounded)) return false;
     return true;
+  }
+
+  /** Lock a particular world. */
+  aim(planet) {
+    const i = this.destinations.indexOf(planet);
+    if (i === -1) return;
+    this.targetIndex = i;
+    this.game.events.emit('warp:target', planet);
   }
 
   cycleTarget() {

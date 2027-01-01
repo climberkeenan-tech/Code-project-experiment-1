@@ -203,21 +203,21 @@ export function getEnemyModelProto(id) {
   return clone;
 }
 
-/** Load one GLB with a timeout guard (a stalled fetch rejects, never hangs). */
+/**
+ * Load one GLB, giving up if nothing arrives for a while. The wait is counted
+ * in ticks of a one-second timer that any progress resets, so neither a slow
+ * connection nor a computer busy drawing counts as a stall.
+ */
 function loadGLBOnce(loader, url, timeoutMs) {
   return new Promise((resolve, reject) => {
-    let done = false;
-    const timer = setTimeout(() => {
-      if (done) return;
-      done = true;
-      reject(new Error(`timeout after ${timeoutMs}ms`));
-    }, timeoutMs);
-    loader.load(
-      url,
-      (gltf) => { if (!done) { done = true; clearTimeout(timer); resolve(gltf); } },
-      undefined,
-      (err) => { if (!done) { done = true; clearTimeout(timer); reject(err); } },
-    );
+    let quiet = 0;
+    const watch = setInterval(() => {
+      if (++quiet * 1000 < timeoutMs) return;
+      clearInterval(watch);
+      reject(new Error(`nothing received for ${timeoutMs}ms`));
+    }, 1000);
+    const end = (fn) => (value) => { clearInterval(watch); fn(value); };
+    loader.load(url, end(resolve), () => { quiet = 0; }, end(reject));
   });
 }
 
