@@ -116,7 +116,7 @@ export class Game {
       if (anchor) {
         this.origin.update(anchor);
       }
-    }
+    } else this.title?.update(dt, elapsed);
 
     this.quality.update(dt);
   }

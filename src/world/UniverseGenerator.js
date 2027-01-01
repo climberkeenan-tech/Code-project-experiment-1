@@ -4,7 +4,7 @@ import { Planet } from './Planet.js';
 import { AsteroidField } from '../environment/AsteroidField.js';
 import { createTerranDescriptor } from './PlanetDescriptor.js';
 import { generatePlanetName } from './names.js';
-import { UNIVERSE_SEED, PLAYER_SPAWN } from './constants.js';
+import { HOME_POSITION, UNIVERSE_SEED, PLAYER_SPAWN } from './constants.js';
 
 /**
  * Universe generation: turns the master seed into a populated star system.
@@ -37,7 +37,7 @@ export function generateUniverse(game, universe) {
 
   // --- Homeworld (hand-tuned showcase, anchors the spawn) ---
   universe.addPlanet(new Planet(
-    game, createTerranDescriptor(), new THREE.Vector3(11200, 1600, 37500),
+    game, createTerranDescriptor(), HOME_POSITION.clone(),
   ));
 
   // --- Generated worlds on a golden-angle spiral ---
@@ -101,7 +101,7 @@ export function generateUniverse(game, universe) {
   // --- Asteroid fields: the inner mining cluster + two outer belts ---
   const fields = [];
   fields.push(new AsteroidField(game, {
-    center: PLAYER_SPAWN.clone().add(new THREE.Vector3(3400, 300, -2600)),
+    center: PLAYER_SPAWN.clone().add(new THREE.Vector3(1900, 500, 4300)),
     radius: 1500,
     count: 320,
     seed: `${UNIVERSE_SEED}:field:inner`,

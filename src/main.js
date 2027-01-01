@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import './ui/hud.css';
 import { Game } from './core/Game.js';
-import { PLAYER_SPAWN, SUN_POSITION } from './world/constants.js';
+import { PLAYER_FACING, PLAYER_SPAWN, SUN_POSITION } from './world/constants.js';
 import { PlayerShip } from './ship/PlayerShip.js';
 import { PLAYER_SHIP_BY_ID } from './ship/ShipFactory.js';
 import { loadModelShips, onModelLoaded, setShipEnvironment } from './ship/ModelShips.js';
@@ -16,6 +16,7 @@ import { CombatSystem } from './combat/CombatSystem.js';
 import { CrewManager } from './crew/CrewManager.js';
 import { FleetSystem } from './fleet/FleetSystem.js';
 import { MissionSystem } from './missions/MissionSystem.js';
+import { FirstSteps } from './missions/FirstSteps.js';
 import { Pickups } from './combat/Pickups.js';
 import { Explosions } from './fx/Explosions.js';
 import { ChaseCamera } from './camera/ChaseCamera.js';
@@ -67,11 +68,7 @@ setShipEnvironment(createShipEnvironment(game.engine.renderer, sunward));
 // --- Simulation systems ---
 const player = new PlayerShip(game);
 player.position.copy(PLAYER_SPAWN);
-// Spawn facing across the system (asteroid belt ahead, sun off to port).
-player.quaternion.setFromUnitVectors(
-  new THREE.Vector3(0, 0, -1),
-  new THREE.Vector3(0.75, 0.05, -0.66).normalize(),
-);
+player.faceTowards(PLAYER_FACING);
 game.player = player;
 game.addSystem('player', player);
 
@@ -141,6 +138,9 @@ game.addSystem('fleet', new FleetSystem(game));
 
 // --- Missions: bounty ladder started from the Exchange ---
 game.addSystem('missions', new MissionSystem(game));
+
+// --- First flight: a new pilot's goals, one at a time ---
+game.addSystem('guide', new FirstSteps(game));
 
 const explosions = new Explosions(game);
 game.explosions = explosions;

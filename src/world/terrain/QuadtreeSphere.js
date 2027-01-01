@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SEA_LEVEL } from '../Sea.js';
 
 /**
  * Quadtree cube-sphere terrain with streamed level-of-detail.
@@ -102,6 +103,8 @@ class TerrainNode {
     if (!this.mesh) return;
     this.tree.group.remove(this.mesh);
     this.tree.geometryPool.push(this.mesh.geometry);
+    const sea = this.mesh.children[0];
+    if (sea) this.tree.seaPool.push(sea.geometry);
     this.mesh = null;
   }
 }
@@ -112,6 +115,7 @@ export class QuadtreeSphere {
    * @param {number} opts.radius sea-level radius
    * @param {ReturnType<import('../terrainHeight.js').createTerrainSampler>} opts.sampler
    * @param {THREE.Material} opts.material shared terrain material
+   * @param {THREE.Material} [opts.sea] sea surface, drawn wherever the ground dips below it
    * @param {THREE.Vector3} opts.up planet polar axis (for biome latitude)
    * @param {number} [opts.resolution] vertices per patch edge
    * @param {number} [opts.maxDepth]
@@ -119,12 +123,13 @@ export class QuadtreeSphere {
    * @param {number} [opts.buildBudgetMs]
    */
   constructor({
-    radius, sampler, material, up,
+    radius, sampler, material, up, sea = null,
     resolution = 17, maxDepth = 8, splitFactor = 3.0, buildBudgetMs = 3.5,
   }) {
     this.radius = radius;
     this.sampler = sampler;
     this.material = material;
+    this.sea = sea;
     this.up = up;
     this.resolution = resolution;
     this.maxDepth = maxDepth;
@@ -140,6 +145,7 @@ export class QuadtreeSphere {
     this.queue = [];
     /** @type {THREE.BufferGeometry[]} recycled patch geometries */
     this.geometryPool = [];
+    this.seaPool = [];
 
     this.frame = 0;
 
@@ -175,7 +181,10 @@ export class QuadtreeSphere {
   _visit(node) {
     node.lastWantedFrame = this.frame;
     const dist = this._camLocal.distanceTo(node.centerPos);
-    const wantSplit = node.level < this.maxDepth && dist < node.worldSize * this.splitFactor;
+    // The coarsest levels split early: from orbit they are what coastlines and
+    // the horizon are made of.
+    const reach = this.splitFactor * (node.level < 3 ? 1.7 : 1);
+    const wantSplit = node.level < this.maxDepth && dist < node.worldSize * reach;
 
     if (wantSplit) {
       if (!node.children) node.createChildren();
@@ -377,6 +386,54 @@ export class QuadtreeSphere {
     mesh.receiveShadow = true;
     node.mesh = mesh;
     this.group.add(mesh);
+    if (this.sea) this._buildSea(node);
+  }
+
+  /** The sea over a patch, if any of the patch is under water. */
+  _buildSea(node) {
+    const res = this.resolution;
+    const ext = res + 2;
+    const heights = this._heights;
+    const dirs = this._dirs;
+    let lowest = Infinity;
+    for (let i = 0; i < heights.length; i++) lowest = Math.min(lowest, heights[i]);
+    if (lowest > SEA_LEVEL + 0.3) return;
+
+    let geometry = this.seaPool.pop();
+    if (!geometry) {
+      const count = res * res + res * 4;
+      geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+      geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+      geometry.setAttribute('aDepth', new THREE.BufferAttribute(new Float32Array(count), 1));
+      geometry.setIndex(this.sharedIndex);
+      geometry.boundingSphere = new THREE.Sphere();
+    }
+    const { position, normal, aDepth } = geometry.attributes;
+    const r = this.radius + SEA_LEVEL;
+    const origin = node.centerPos;
+    const write = (at, i, j, sink) => {
+      const g = (j + 1) * ext + (i + 1);
+      const x = dirs[g * 3], y = dirs[g * 3 + 1], z = dirs[g * 3 + 2];
+      position.setXYZ(at, x * (r - sink) - origin.x, y * (r - sink) - origin.y, z * (r - sink) - origin.z);
+      normal.setXYZ(at, x, y, z);
+      aDepth.setX(at, SEA_LEVEL - heights[g]);
+    };
+    let at = 0;
+    for (let j = 0; j < res; j++) for (let i = 0; i < res; i++) write(at++, i, j, 0);
+    // Shallow skirts: a coarse neighbour's flat triangles sag this much.
+    const sink = (node.worldSize / (res - 1)) ** 2 / (4 * this.radius) + 0.06;
+    for (let i = 0; i < res; i++) write(at++, i, 0, sink);
+    for (let i = 0; i < res; i++) write(at++, i, res - 1, sink);
+    for (let j = 0; j < res; j++) write(at++, 0, j, sink);
+    for (let j = 0; j < res; j++) write(at++, res - 1, j, sink);
+    position.needsUpdate = normal.needsUpdate = aDepth.needsUpdate = true;
+    geometry.boundingSphere.center.copy(node.centerDir).multiplyScalar(r).sub(origin);
+    geometry.boundingSphere.radius = node.worldSize * 0.95;
+
+    const sea = new THREE.Mesh(geometry, this.sea);
+    sea.receiveShadow = true;
+    node.mesh.add(sea);
   }
 
   /** Total active patch count (debug/perf readout). */

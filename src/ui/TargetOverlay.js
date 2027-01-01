@@ -12,6 +12,7 @@ import * as THREE from 'three';
  * drawn while paused, dead, or on foot.
  */
 
+const FONT = '600 12px Saira, system-ui, sans-serif';
 const MAX_RANGE = 12000;
 // Friendly brackets fade out beyond this — allies are ambience, not targets.
 const FRIENDLY_RANGE = 6000;
@@ -57,6 +58,7 @@ export class TargetOverlay {
   update(dt, elapsed) {
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.w, this.h);
+    this._placed = [];
 
     const game = this.game;
     const player = game.player;
@@ -170,15 +172,18 @@ export class TargetOverlay {
       const hubDist = hub.position.distanceTo(cam.position);
       if (hubDist > APEX_REVEAL) {
         const p = this._screen(hub.position, cam);
-        const style = 'rgba(255,86,100,0.95)';
-        const label = `☠ LEVIATHAN ${hubDist > 2000 ? Math.round(hubDist / 1000) + ' km' : Math.round(hubDist) + ' m'}`;
+        const hunting = hubDist < 150000 || game.warp?.target?.leviathan;
+        const style = `rgba(255,86,100,${hunting ? 0.95 : 0.5})`;
+        const label = `LEVIATHAN ${hubDist > 2000 ? Math.round(hubDist / 1000) + ' km' : Math.round(hubDist) + ' m'}`;
         if (!p.onScreen) {
-          this._drawArrow(ctx, p.x, p.y, style);
-          this._label(ctx, p.x, p.y, label, style, 16);
+          if (hunting) {
+            this._drawArrow(ctx, p.x, p.y, style);
+            this._label(ctx, p.x, p.y, label, style, 16);
+          }
         } else {
           ctx.strokeStyle = style;
           ctx.lineWidth = 1.4;
-          const r = 10 + 2 * Math.sin(elapsed * 3);
+          const r = (hunting ? 10 : 6) + Math.sin(elapsed * 3);
           ctx.beginPath(); // diamond, so it never reads as the cyan warp ring
           ctx.moveTo(p.x, p.y - r);
           ctx.lineTo(p.x + r, p.y);
@@ -240,10 +245,7 @@ export class TargetOverlay {
       const label = ship.isEscort
         ? (ship.role === 'scout' ? 'SCOUT' : 'GUARD')
         : (ship.callsign ?? 'ALLY').toUpperCase();
-      ctx.font = '10px ui-monospace, monospace';
-      ctx.fillStyle = 'rgba(140,195,255,0.9)';
-      ctx.textAlign = 'center';
-      ctx.fillText(label, sx, sy - pixR - 6);
+      this._label(ctx, sx, sy - pixR - 6, label, 'rgba(160,205,255,0.95)', 0);
     }
   }
 
@@ -254,7 +256,7 @@ export class TargetOverlay {
       if (!site.town) continue;
       const at = game.settlements.position(site, this._toObj).addScaledVector(site.dir, 30); // the mast
       const dist = at.distanceTo(cam.position);
-      if (dist < 130 || dist > site.planet.radius * 2.2) continue;
+      if (dist < 130 || dist > site.planet.radius * 3.4) continue;
       const p = this._screen(at, cam);
       if (!p.onScreen) continue;
       // Dimmer while the planet is in the way.
@@ -271,11 +273,24 @@ export class TargetOverlay {
     }
   }
 
+  /** Text with a dark edge, moved up if something is already written there. */
   _label(ctx, x, y, text, style, dy) {
-    ctx.font = '11px ui-monospace, monospace';
-    ctx.fillStyle = style;
+    ctx.font = FONT;
+    const w = ctx.measureText(text).width;
+    y += dy;
+    for (let tries = 0; tries < 6; tries++) {
+      const other = this._placed.find((o) => Math.abs(o.x - x) < (o.w + w) / 2 + 5 && Math.abs(o.y - y) < 15);
+      if (!other) break;
+      y = other.y - 15;
+    }
+    this._placed.push({ x, y, w });
     ctx.textAlign = 'center';
-    ctx.fillText(text, x, y + dy);
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(3,8,14,0.55)';
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = style;
+    ctx.fillText(text, x, y);
   }
 
   /** Project a world point to screen; returns {x,y,onScreen}. */
@@ -322,10 +337,7 @@ export class TargetOverlay {
 
     // Label + health pip above the box.
     const label = `Lv${enemy.stats.level} ${enemy.stats.displayName}`;
-    ctx.font = '11px ui-monospace, monospace';
-    ctx.fillStyle = `rgba(255,140,150,${(0.95 * pulse).toFixed(2)})`;
-    ctx.textAlign = 'center';
-    ctx.fillText(label, sx, sy - pixR - 8);
+    this._label(ctx, sx, sy - pixR - 9, label, `rgba(255,150,158,${(0.95 * pulse).toFixed(2)})`, 0);
 
     const barW = Math.max(30, pixR * 1.4);
     const frac = Math.max(0, enemy.hull / enemy.hullMax);

@@ -16,8 +16,18 @@ export const SUN_POSITION = new THREE.Vector3(0, 0, 0);
 /** Visual radius of the sun's disc. */
 export const SUN_RADIUS = 5000;
 
-/** Where the player's ship materializes at game start / respawn. */
-export const PLAYER_SPAWN = new THREE.Vector3(1200, 800, 46000);
+/** The home world, Veridian Prime. */
+export const HOME_POSITION = new THREE.Vector3(11200, 1600, 37500);
+
+/**
+ * Where the player's ship starts and respawns: on the home world's sunny side,
+ * over its settlement, with the sun off to port.
+ */
+export const PLAYER_SPAWN = new THREE.Vector3(1250, 2440, 34190);
+
+/** Which way the ship points there: the planet, a little to starboard. */
+export const PLAYER_FACING = HOME_POSITION.clone().sub(PLAYER_SPAWN).normalize()
+  .applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.07);
 
 /** Master seed for the whole procedural universe. */
 export const UNIVERSE_SEED = 'starfall-7741';

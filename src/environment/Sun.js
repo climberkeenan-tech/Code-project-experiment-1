@@ -182,7 +182,7 @@ export class Sun {
       this.light.color.lerp(this._tint.copy(this._spaceLight).multiplyScalar(risen), low);
       if (d.hasAtmosphere) {
         const day = nearPlanet.daylight;
-        ambience = low * THREE.MathUtils.clamp(elevation * 1.5 + 0.35, 0, 1);
+        ambience = low * THREE.MathUtils.smoothstep(elevation, -0.24, -0.08); // stars come out well after sunset
         this.light.color.lerp(this._tint.copy(this._spaceLight).multiply(day.sun).multiplyScalar(1.12), low);
         // Skylight: the dome's average radiance over a hemisphere, lifted a
         // little for the light that bounces around between leaves.

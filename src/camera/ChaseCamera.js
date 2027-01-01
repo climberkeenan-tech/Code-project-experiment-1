@@ -41,6 +41,15 @@ export class ChaseCamera {
     // External systems (weapons, explosions, collisions) request shake here.
     game.events.on('camera:shake', (amount) => this.addTrauma(amount));
 
+    // Another camera hands over where it is; ease from there into the chase.
+    this.intro = null;
+    game.events.on('camera:from-here', () => {
+      this.intro = {
+        t: 0, fov: this.camera.fov, quat: this.camera.quaternion.clone(),
+        offset: this.camera.position.clone().sub(game.player.position),
+      };
+    });
+
     game.origin.onShift((delta) => {
       this.smoothedPos.sub(delta);
       this.camera.position.sub(delta);
@@ -111,6 +120,15 @@ export class ChaseCamera {
       + (this.game.warp?.engaged ? 22 : 0) // light-speed stretch
       + speed01 * 5;
     this._fovCurrent = lerp(this._fovCurrent, targetFov, damp(4.5, dt));
+    if (this.intro) {
+      const { intro } = this;
+      intro.t += dt / 2.8;
+      const k = intro.t >= 1 ? 1 : intro.t * intro.t * intro.t * (intro.t * (intro.t * 6 - 15) + 10);
+      this.camera.position.lerp(this._offset.copy(player.position).add(intro.offset), 1 - k);
+      this.camera.quaternion.slerp(intro.quat, 1 - k);
+      this._fovCurrent = lerp(intro.fov, targetFov, k);
+      if (k === 1) this.intro = null;
+    }
     if (Math.abs(this._fovCurrent - this.camera.fov) > 0.01) {
       this.camera.fov = this._fovCurrent;
       this.camera.updateProjectionMatrix();

@@ -121,6 +121,13 @@ export class PlayerShip extends ShipBase {
     });
   }
 
+  /** Point the nose along a direction, wings level. */
+  faceTowards(direction) {
+    this.quaternion.setFromRotationMatrix(
+      new THREE.Matrix4().lookAt(new THREE.Vector3(), direction, new THREE.Vector3(0, 1, 0)),
+    );
+  }
+
   /** @param {number} dt @param {number} elapsed */
   update(dt, elapsed) {
     this.shieldFx.update(dt);

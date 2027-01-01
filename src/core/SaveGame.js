@@ -38,6 +38,8 @@ export class SaveGame {
     this.adapter = adapter;
     this._pending = null;
     this._rev = 0;
+    /** A saved game was there to continue. */
+    this.found = false;
 
     // Progression-changing moments trigger a (debounced) save.
     const events = [
@@ -64,6 +66,7 @@ export class SaveGame {
       data = null;
     }
     if (!data) return;
+    this.found = true;
 
     const player = this.game.player;
     if (typeof data.rev === 'number') this._rev = data.rev;
@@ -129,6 +132,11 @@ export class SaveGame {
       this.game.missions.index = Math.max(0, Math.floor(data.missionIndex));
     }
 
+    if (this.game.guide) {
+      // Saves from before the guide existed belong to pilots who don't need it.
+      this.game.guide.step = typeof data.guide === 'number' ? data.guide : 99;
+    }
+
     // Accept both the legacy `discovered` and the v2 `discoveredSites`.
     const sites = Array.isArray(data.discoveredSites) ? data.discoveredSites
       : Array.isArray(data.discovered) ? data.discovered : null;
@@ -153,6 +161,7 @@ export class SaveGame {
       hangarStock: { ...player.hangarStock },
       xp: this.game.progression?.xp ?? 0,
       missionIndex: this.game.missions?.index ?? 0,
+      guide: this.game.guide?.step ?? 99,
       discoveredSites: this.game.poi
         ? this.game.poi.sites.filter((s) => s.discovered).map((s) => s.id)
         : [],

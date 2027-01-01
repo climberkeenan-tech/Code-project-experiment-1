@@ -68,7 +68,10 @@ export class HUD {
         <div class="title" data-el="bannerTitle"></div>
         <div class="subtitle" data-el="bannerSub"></div>
       </div>
-      <div class="hud-comms" data-el="comms"></div>
+      <div class="hud-left">
+        <div class="hud-goal" data-el="goal"><span class="hud-label">Objective</span><b data-el="goalTitle"></b><i data-el="goalHint"></i></div>
+        <div class="hud-comms" data-el="comms"></div>
+      </div>
       <div class="hud-alert" data-el="alert"></div>
       <div class="hud-prompt" data-el="prompt"></div>
       <div class="hud-talk" data-el="talk"><b data-el="talkName"></b><i data-el="talkTitle"></i><p data-el="talkText"></p></div>
@@ -132,6 +135,16 @@ export class HUD {
     game.events.on('combat:secured', ({ kills, credits }) => {
       this.showBanner('Area Secured', `${kills} hostiles destroyed · +${credits} cr bonus`, 4);
       game.audio?.playTone?.({ type: 'triangle', freq: 440, freqEnd: 880, duration: 0.5, gain: 0.16 });
+    });
+    game.events.on('guide:goal', ({ title, hint, done }) => {
+      this._setText('goalTitle', title);
+      this._setText('goalHint', done ? 'Done' : hint);
+      this.refs.goal.classList.add('visible');
+      this.refs.goal.classList.toggle('done', done);
+    });
+    game.events.on('guide:finished', ({ credits }) => {
+      setTimeout(() => this.refs.goal.classList.remove('visible'), 1800);
+      this.showBanner('The Frontier Is Yours', `first flight complete · +${credits} cr`, 5);
     });
     game.events.on('comms:line', (line) => this._comms.push({ ...line, at: this.game.engine.elapsed + (line.delay ?? 0) }));
     game.events.on('leviathan:contact', () => {
@@ -476,12 +489,12 @@ export class HUD {
     if (!onfoot && warp && warp.target) {
       const name = warp.target.descriptor.name;
       if (warp.state === 'charging') {
-        this._setText('warp', `⟢ HYPERDRIVE CHARGING ${Math.round(warp.charge01 * 100)}%`);
+        this._setText('warp', `HYPERDRIVE CHARGING ${Math.round(warp.charge01 * 100)}%`);
       } else if (warp.engaged) {
-        this._setText('warp', `⟢ HYPERDRIVE ${(player.speed / 1000).toFixed(1)} km/s — steer with the nose · [J] drop`);
+        this._setText('warp', `HYPERDRIVE ${(player.speed / 1000).toFixed(1)} km/s · steer with the nose · J to drop`);
       } else {
         const d = Math.max(0, warp.targetDistance);
-        this._setText('warp', `◎ ${name} · ${formatDistance(d)} · [J] hyperdrive · [B] next planet`);
+        this._setText('warp', `${name} · ${formatDistance(d)}${this.game.input.touchActive ? '' : '   J hyperdrive   B next'}`);
       }
     } else {
       this._setText('warp', '');

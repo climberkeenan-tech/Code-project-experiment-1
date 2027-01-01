@@ -229,7 +229,7 @@ export class Leviathan {
       group: { position: hub.position },
       radius: hub.radius,
       influenceRadius: 6000,
-      descriptor: { name: '☠ OBSIDIAN LEVIATHAN' },
+      descriptor: { name: 'Obsidian Leviathan' },
       leviathan: true,
     };
     this.hub = hub;

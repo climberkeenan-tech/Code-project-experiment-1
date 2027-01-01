@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Rng } from '../core/math/rng.js';
 import { Colonists } from '../life/Colonists.js';
-import { UNIVERSE_SEED } from './constants.js';
+import { SUN_POSITION, UNIVERSE_SEED } from './constants.js';
 import { FACTIONS, ROLES } from './town/factions.js';
 import { Town, TOWN_GROUND } from './town/Town.js';
 import { loadTownAssets } from './town/TownAssets.js';
@@ -27,17 +27,20 @@ const TALK_ENDS = 4.5;
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
 
-/** The flattest temperate dry land among seeded directions. */
-function findGround(planet, rng) {
+/**
+ * The flattest temperate dry land among seeded directions, within a wide
+ * circle around `near` if that is given.
+ */
+function findGround(planet, rng, near = null) {
   const { sampler, descriptor: d, radius, up } = planet;
   let best = null;
   let bestScore = Infinity;
   const e = new THREE.Vector3();
   const n = new THREE.Vector3();
   const p = new THREE.Vector3();
-  for (let i = 0; i < 260; i++) {
+  for (let i = 0; i < (near ? 2600 : 260); i++) {
     const dir = new THREE.Vector3(...rng.unitVector()).normalize();
-    if (Math.abs(dir.dot(up)) > 0.6) continue;
+    if (Math.abs(dir.dot(up)) > 0.6 || (near && dir.dot(near) < 0.86)) continue;
     const h = sampler.height(dir.x, dir.y, dir.z);
     if (d.hasOcean && h < 5) continue;
     e.set(0, 1, 0).cross(dir).normalize();
@@ -79,7 +82,11 @@ export class Settlements {
       if (chosen.length < names.length && !chosen.some((c) => c.descriptor.archetype === p.descriptor.archetype)) chosen.push(p);
     }
     for (const planet of chosen) {
-      const ground = findGround(planet, new Rng(`${UNIVERSE_SEED}:town:${planet.descriptor.name}`));
+      // On the home world it is mid-morning in town when a new game begins,
+      // on the side of the planet the player starts from.
+      const near = planet === home
+        ? SUN_POSITION.clone().sub(planet.group.position).normalize().applyAxisAngle(planet.up, 1.1) : null;
+      const ground = findGround(planet, new Rng(`${UNIVERSE_SEED}:town:${planet.descriptor.name}`), near);
       if (!ground) continue;
       planet.sampler.pads.push({
         dir: ground.dir, height: ground.height,

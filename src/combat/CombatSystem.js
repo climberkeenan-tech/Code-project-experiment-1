@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { clamp } from '../core/math/noise.js';
-import { PLAYER_SPAWN } from '../world/constants.js';
+import { PLAYER_FACING, PLAYER_SPAWN } from '../world/constants.js';
 import { PLAYER_SHIP_BY_ID } from '../ship/ShipFactory.js';
 
 /**
@@ -78,7 +78,7 @@ export class CombatSystem {
     // Respawn at the universe spawn anchor, expressed in current render
     // space (absolute = render + origin offset).
     player.position.copy(PLAYER_SPAWN).sub(game.origin.offset);
-    player.quaternion.identity();
+    player.faceTowards(PLAYER_FACING);
     player.respawn();
     game.events.emit('player:respawned');
   }

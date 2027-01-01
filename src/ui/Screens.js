@@ -5,6 +5,8 @@
  * user interaction before an AudioContext may start).
  */
 import { loadModelShips, onModelLoaded, getModelTotal } from '../ship/ModelShips.js';
+import { PLAYER_SHIP_BY_ID } from '../ship/ShipFactory.js';
+import { TitleScene } from './TitleScene.js';
 
 export class Screens {
   /** @param {import('../core/Game.js').Game} game */
@@ -20,39 +22,56 @@ export class Screens {
     });
   }
 
-  _controlsHint() {
-    const touch = navigator.maxTouchPoints > 0;
-    return touch
-      ? 'LEFT STICK steer &nbsp;·&nbsp; RIGHT STICK throttle / roll<br>FIRE and BOOST buttons'
-      : 'MOUSE steer &nbsp;·&nbsp; W/S throttle &nbsp;·&nbsp; A/D roll &nbsp;·&nbsp; Q/E strafe<br>'
-        + 'SHIFT boost &nbsp;·&nbsp; SPACE / CLICK fire &nbsp;·&nbsp; X brake';
+  _controls() {
+    const rows = navigator.maxTouchPoints > 0
+      ? [['Left stick', 'steer'], ['Right stick', 'throttle, roll'], ['Fire, Boost', 'buttons on the right'], ['Land, Use', 'set down, step out, talk']]
+      : [['Mouse', 'steer'], ['W S', 'throttle'], ['A D', 'roll'], ['Shift', 'boost'], ['Space or click', 'fire'],
+        ['X', 'brake'], ['L', 'land'], ['E', 'step out, talk, mine'], ['J B', 'hyperdrive, next world'], ['T', 'Exchange'], ['C', 'decoys'], ['F V', 'torch, view on foot']];
+    return rows.map(([key, what]) => `<div><kbd>${key}</kbd><span>${what}</span></div>`).join('');
   }
 
   _buildStartScreen() {
     const el = document.createElement('div');
-    el.className = 'screen';
+    el.className = 'screen title-screen';
     el.innerHTML = `
-      <div class="game-title">Starfall Frontier</div>
-      <div class="tagline">Explore &nbsp;·&nbsp; Discover &nbsp;·&nbsp; Survive</div>
-      <div class="mode-choose">
-        <button class="mode-btn" data-mode="survival">
-          <span class="mode-name">▶ &nbsp;Survival</span>
-          <span class="mode-desc">Mine, trade and earn credits — the full game</span>
-        </button>
-        <button class="mode-btn creative" data-mode="creative">
-          <span class="mode-name">✦ &nbsp;Creative</span>
-          <span class="mode-desc">Unlimited credits — buy any ship or upgrade for free</span>
-        </button>
+      <div class="title-column">
+        <h1 class="game-title">Starfall<br>Frontier</h1>
+        <div class="mode-choose">
+          <button class="mode-btn" data-mode="survival">
+            <span class="mode-name" data-el="survival">Survival</span>
+            <span class="mode-desc" data-el="career">Explore, trade and fight your way up</span>
+          </button>
+          <button class="mode-btn creative" data-mode="creative">
+            <span class="mode-name">Creative</span>
+            <span class="mode-desc">Every ship and upgrade is free</span>
+          </button>
+        </div>
+        <div class="model-loading" data-el="modelLoading">
+          <span class="ml-text">Loading ships</span>
+          <span class="ml-bar"><span class="ml-fill"></span></span>
+        </div>
+        <div class="title-links">
+          <button class="title-link" data-el="controls">Controls</button>
+          <button class="title-link reset-save">Reset progress</button>
+        </div>
+        <div class="title-controls" data-el="controlList">${this._controls()}</div>
       </div>
-      <div class="controls-hint">${this._controlsHint()}</div>
-      <div class="model-loading" data-el="modelLoading">
-        <span class="ml-text">LOADING SHIP MODELS…</span>
-        <span class="ml-bar"><span class="ml-fill"></span></span>
-      </div>
-      <div class="reset-save">Reset progress</div>
       <div class="build-tag">BUILD 40 — paced progression: XP is sqrt-scaled, level 10 unlocks the SF-20 only</div>
     `;
     this.root.appendChild(el);
+    this.root.classList.add('at-title');
+    const scene = new TitleScene(this.game);
+    const part = (name) => el.querySelector(`[data-el="${name}"]`);
+    part('controls').addEventListener('click', () => part('controlList').classList.toggle('open'));
+    // The save loads right after the interface is built.
+    queueMicrotask(() => {
+      const { save, player, progression } = this.game;
+      const fresh = !save?.found;
+      el.querySelector('.reset-save').style.display = fresh ? 'none' : '';
+      if (fresh) return;
+      part('survival').textContent = 'Continue';
+      part('career').textContent = `Level ${progression?.level ?? 1} · ${player.credits.toLocaleString('en-US')} cr · ${PLAYER_SHIP_BY_ID[player.ships.active]?.name ?? ''}`;
+    });
 
     let launched = false;
     // GATE: the game cannot start until every ship model is fully loaded, so
@@ -66,13 +85,12 @@ export class Screens {
     for (const btn of el.querySelectorAll('.mode-btn')) btn.classList.add('waiting');
     onModelLoaded(() => {
       loadedCount = Math.min(total, loadedCount + 1);
-      text.textContent = `LOADING SHIP MODELS ${loadedCount}/${total}`;
+      text.textContent = `Loading ships ${loadedCount} of ${total}`;
       fill.style.width = `${Math.round((loadedCount / total) * 100)}%`;
     });
     loadModelShips().then(() => { // idempotent: joins main.js's load
       modelsReady = true;
       loadingEl.classList.add('done');
-      text.textContent = 'ALL SHIPS READY';
       fill.style.width = '100%';
       for (const btn of el.querySelectorAll('.mode-btn')) btn.classList.remove('waiting');
     });
@@ -85,6 +103,8 @@ export class Screens {
       this.game.creative = creative;
       this.game.audio.unlock();
       this.game.paused = false;
+      scene.end();
+      this.root.classList.remove('at-title');
       this.game.events.emit('game:started');
       el.classList.add('hidden');
       setTimeout(() => el.remove(), 700);
