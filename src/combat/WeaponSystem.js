@@ -318,7 +318,7 @@ export class WeaponSystem {
     for (const enemy of enemies.enemies) {
       if (!enemy.alive || !enemy.triggerHeld || enemy.fireCooldown > 0) continue;
 
-      enemy.fireCooldown = enemy.stats.fireInterval * (0.85 + Math.random() * 0.3);
+      enemy.fireCooldown = enemy.nextShotDelay();
 
       // Fire at whoever the AI is hunting (the victim system): the player
       // by default, or the allied ship this hostile has locked — movement
@@ -349,14 +349,17 @@ export class WeaponSystem {
         continue;
       }
 
-      // Lasers: aim at a lead point with per-class-accuracy jitter.
+      // Lasers: aim where the target will be if it flies straight on, with
+      // per-class jitter. (Bolts also carry the shooter's own speed.) Turning
+      // or boosting hard is what makes them miss.
       const leadTime = dist / ENEMY_BOLT_SPEED;
       this._toTarget.copy(target.position)
-        .addScaledVector(target.velocity, leadTime * 1.0)
+        .addScaledVector(target.velocity, leadTime)
+        .addScaledVector(enemy.velocity, -leadTime)
         .sub(this._muzzle)
         .normalize();
 
-      const jitter = (1 - (enemy.stats.accuracy ?? 0.7)) * 0.06;
+      const jitter = 0.008 + (1 - (enemy.stats.accuracy ?? 0.7)) * 0.1;
       this._jitterEuler.set(
         (Math.random() - 0.5) * jitter,
         (Math.random() - 0.5) * jitter,
@@ -569,6 +572,7 @@ export class WeaponSystem {
       }
     } else {
       // A wingman took the hit: no vignette/shake, just a distant report.
+      target.notifyHit?.();
       if (this._soundBudget >= 0.5) {
         this._soundBudget -= 0.5;
         game.audio.playTone({ type: 'sine', freq: 380, freqEnd: 240, duration: 0.14, gain: 0.1 });

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { EnemyShip } from './EnemyShip.js';
+import { Squad } from './Squad.js';
+import { PLAYER_SHIP_BY_ID } from '../ship/ShipFactory.js';
 
 /**
  * Owns every live enemy: spawning, per-frame updates, floating-origin
@@ -41,7 +43,34 @@ export class EnemyManager {
     ));
     this.game.engine.scene.add(enemy.object3D);
     this.enemies.push(enemy);
+    if (!enemy.stats.apex) this._enlist(enemy);
     return enemy;
+  }
+
+  /** Put a new ship in a squad that has room nearby, or start one. */
+  _enlist(enemy) {
+    const near = this.enemies.find((e) => e !== enemy && e.alive && e.squad && e.squad.members.length < 5
+      && e.position.distanceTo(enemy.position) < 2600);
+    (near?.squad ?? new Squad(this.game)).add(enemy);
+  }
+
+  /**
+   * May this ship start a gun run on the player now? Only a few do at a time,
+   * so a big squad is a dance to read and not a wall of fire. Ships hunting
+   * someone else never wait.
+   */
+  mayAttack(ship) {
+    const { player } = this.game;
+    if (ship.victim !== player || ship.cleared) return true;
+    const level = PLAYER_SHIP_BY_ID[player.ships?.active]?.level ?? 10;
+    const limit = (level >= 100 ? 4 : level >= 50 ? 3 : 2) + Math.floor((this.game.fleet?.escorts?.length ?? 0) / 4);
+    let busy = 0;
+    for (const e of this.enemies) {
+      if (e !== ship && e.alive && e.cleared && e.victim === player) busy++;
+    }
+    if (busy >= limit) return false;
+    ship.cleared = true;
+    return true;
   }
 
   /**
@@ -69,6 +98,7 @@ export class EnemyManager {
     const index = this.enemies.indexOf(enemy);
     if (index === -1) return;
     this.enemies.splice(index, 1);
+    enemy.squad?.remove(enemy, !enemy.alive);
     this.game.engine.scene.remove(enemy.object3D);
     enemy.dispose();
   }

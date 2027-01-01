@@ -3,7 +3,8 @@ import { ShipBase } from '../ship/ShipBase.js';
 import { createPlayerShip, PLAYER_SHIP_BY_ID } from '../ship/ShipFactory.js';
 import { EngineGlow } from '../fx/EngineGlow.js';
 import { ShieldEffect } from '../fx/ShieldEffect.js';
-import { clamp, damp } from '../core/math/noise.js';
+import { clamp } from '../core/math/noise.js';
+import { canShoot, faceAlong, passGoal } from './attackPass.js';
 
 /**
  * Ambient friendly traffic: a handful of allied ships cruising around the
@@ -58,7 +59,7 @@ class TrafficShip extends ShipBase {
     this._away = new THREE.Vector3();
     this._muzzle = new THREE.Vector3();
     this._lead = new THREE.Vector3();
-    this._q = new THREE.Quaternion();
+    this._goal = new THREE.Vector3();
 
     const v = PLAYER_SHIP_BY_ID[variantId] ?? PLAYER_SHIP_BY_ID.starter;
     this.hullMax = this.hull = Math.round(90 * v.hull);
@@ -93,16 +94,22 @@ class TrafficShip extends ShipBase {
     let goal = this.waypoint;
     let topSpeed = this.cruise;
     if (engaged) {
-      // Push to a standoff point near the target — a real dogfight approach.
-      this._desired.copy(this.position).sub(engaged.position).normalize();
-      goal = this._away.copy(engaged.position).addScaledVector(this._desired, 110 + this._seed * 8);
+      goal = passGoal(this, engaged, dt, this._goal);
+      if (!this._called) {
+        this._called = true;
+        this._say(['Moving in to help.', 'Hostiles in sight. Engaging.', 'You’re not alone out here. Engaging.', 'Covering you.']);
+      }
+    } else {
+      this._called = false;
+    }
+    if (engaged) {
       topSpeed = this.combatSpeed;
     }
 
     // Cruise toward the goal, easing in/out.
     this._desired.copy(goal).sub(this.position);
     const dist = this._desired.length();
-    const speed = clamp(dist * (engaged ? 1.0 : 0.4), 30, topSpeed);
+    const speed = engaged ? topSpeed : clamp(dist * 0.4, 30, topSpeed);
     if (dist > 1e-3) this._desired.divideScalar(dist).multiplyScalar(speed);
 
     // Stay out of planets/sun: soft push away from any obstacle sphere.
@@ -119,18 +126,11 @@ class TrafficShip extends ShipBase {
     this.position.addScaledVector(this.velocity, dt);
 
     // Face the target while fighting, else the travel direction.
-    if (engaged) {
-      this._dir.copy(engaged.position).sub(this.position).normalize();
-      this._q.setFromUnitVectors(FORWARD, this._dir);
-      this.quaternion.slerp(this._q, damp(3.2, dt));
-    } else if (this.velocity.lengthSq() > 4) {
-      this._dir.copy(this.velocity).normalize();
-      this._q.setFromUnitVectors(FORWARD, this._dir);
-      this.quaternion.slerp(this._q, damp(2.2, dt));
-    }
+    if (engaged && !this._pass.away) faceAlong(this, this._dir.copy(engaged.position).sub(this.position), 3.2, dt);
+    else if (this.velocity.lengthSq() > 4) faceAlong(this, this.velocity, engaged ? 3 : 1.8, dt);
 
     // Fire with velocity lead, like the wing craft.
-    if (engaged && this._fireCooldown <= 0) {
+    if (engaged && this._fireCooldown <= 0 && canShoot(this, engaged)) {
       this._fireCooldown = ALLY_FIRE_INTERVAL;
       const hp = this.hardpoints[Math.floor(Math.random() * this.hardpoints.length)];
       this._muzzle.copy(hp).applyQuaternion(this.quaternion).add(this.position);
@@ -152,6 +152,20 @@ class TrafficShip extends ShipBase {
 
     this.updateDefense(dt);
     this.glow.update(clamp(this.velocity.length() / topSpeed, 0.25, 1), 0, this._seed);
+  }
+
+  /** On the radio, if the player is near enough to care. */
+  _say(lines) {
+    if (this.position.distanceTo(this.game.player.position) > 3500) return;
+    this.game.events.emit('comms:line', { name: this.callsign, text: lines[Math.floor(Math.random() * lines.length)], hostile: false });
+  }
+
+  /** Hit by enemy fire. */
+  notifyHit() {
+    const now = this.game.engine.elapsed;
+    if (now < (this._cried ?? 0) || this.hull / this.hullMax > 0.6) return;
+    this._cried = now + 14;
+    this._say(['I’m taking heavy fire!', 'Shields are gone! Need help here!', 'They’re tearing me apart!']);
   }
 
   /**
@@ -325,5 +339,3 @@ export class FriendlyTraffic {
     }
   }
 }
-
-const FORWARD = new THREE.Vector3(0, 0, -1);

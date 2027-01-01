@@ -68,6 +68,7 @@ export class HUD {
         <div class="title" data-el="bannerTitle"></div>
         <div class="subtitle" data-el="bannerSub"></div>
       </div>
+      <div class="hud-comms" data-el="comms"></div>
       <div class="hud-alert" data-el="alert"></div>
       <div class="hud-prompt" data-el="prompt"></div>
       <div class="hud-talk" data-el="talk"><b data-el="talkName"></b><i data-el="talkTitle"></i><p data-el="talkText"></p></div>
@@ -128,6 +129,11 @@ export class HUD {
     game.events.on('combat:contact', ({ count }) => {
       this.showBanner('Hostile Contacts', `${count} signatures approaching`, 3);
     });
+    game.events.on('combat:secured', ({ kills, credits }) => {
+      this.showBanner('Area Secured', `${kills} hostiles destroyed · +${credits} cr bonus`, 4);
+      game.audio?.playTone?.({ type: 'triangle', freq: 440, freqEnd: 880, duration: 0.5, gain: 0.16 });
+    });
+    game.events.on('comms:line', (line) => this._comms.push({ ...line, at: this.game.engine.elapsed + (line.delay ?? 0) }));
     game.events.on('leviathan:contact', () => {
       this.showBanner('⚠ OBSIDIAN LEVIATHAN ⚠', 'enemy fortress — its garrison is endless', 5);
     });
@@ -138,6 +144,9 @@ export class HUD {
       if (credits > 0) this.showBanner(`+${credits} cr`, `${name} destroyed`, 1.6);
     });
     this._missileWarn = false;
+    /** Radio lines waiting for air time. */
+    this._comms = [];
+    this._commsFree = 0;
     game.events.on('missile:incoming', () => {
       this._missileWarn = true;
       game.audio?.playTone?.({ type: 'square', freq: 880, freqEnd: 880, duration: 0.12, gain: 0.16 });
@@ -330,6 +339,26 @@ export class HUD {
     });
   }
 
+  /** One radio line at a time, short; stale ones are dropped. */
+  _updateComms(now) {
+    const el = this.refs.comms;
+    if (now < this._commsFree) return;
+    el.classList.remove('visible');
+    this._comms = this._comms.filter((l) => now - l.at < 2.5);
+    const i = this._comms.findIndex((l) => l.at <= now);
+    if (i === -1 || now < this._commsFree + 0.35) return;
+    const [{ name, text, hostile }] = this._comms.splice(i, 1);
+    el.innerHTML = '<b></b><span></span>';
+    el.firstChild.textContent = name;
+    el.lastChild.textContent = text;
+    el.classList.toggle('hostile', !!hostile);
+    el.classList.add('visible');
+    this._commsFree = now + 1.7 + text.length * 0.035;
+    const { audio } = this.game;
+    audio?.playNoise?.({ duration: 0.07, gain: 0.09, filterFreq: 2600, filterEnd: 1800 });
+    audio?.playTone?.({ type: 'square', freq: hostile ? 520 : 940, freqEnd: hostile ? 470 : 990, duration: 0.05, gain: 0.035 });
+  }
+
   _setText(key, value) {
     if (this._last[key] === value) return;
     this._last[key] = value;
@@ -378,6 +407,7 @@ export class HUD {
   }
 
   update(dt) {
+    this._updateComms(this.game.engine.elapsed);
     const player = this.game.player;
     if (!player) return;
 

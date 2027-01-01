@@ -3,7 +3,8 @@ import { ShipBase } from '../ship/ShipBase.js';
 import { createPlayerShip, PLAYER_SHIP_BY_ID } from '../ship/ShipFactory.js';
 import { EngineGlow } from '../fx/EngineGlow.js';
 import { ShieldEffect } from '../fx/ShieldEffect.js';
-import { clamp, damp } from '../core/math/noise.js';
+import { clamp } from '../core/math/noise.js';
+import { canShoot, faceAlong, passGoal } from '../ai/attackPass.js';
 
 /**
  * A deployed friendly attack craft — a hangar ship launched from a capital
@@ -143,16 +144,18 @@ export class EscortShip extends ShipBase {
     const engaged = this.recalling ? null : this._acquire();
     let goal = this._slotPos;
     if (engaged) {
-      this._desired.copy(this.position).sub(engaged.position).normalize();
-      goal = this._slotPos.copy(engaged.position)
-        .addScaledVector(this._desired, 90 + this.slot * 14); // spread standoffs
+      if (this.defender) {
+        // Screening the flagship: keep station between it and the threat.
+        this._desired.copy(this.position).sub(engaged.position).normalize();
+        goal = this._slotPos.copy(engaged.position).addScaledVector(this._desired, 90 + this.slot * 14);
+      } else goal = passGoal(this, engaged, dt, this._slotPos);
     }
 
     // --- Steering: velocity chases the slot, softly ---
     this._desired.copy(goal).sub(this.position);
     const dist = this._desired.length();
     const roleSpeed = this.role === 'scout' ? 1.15 : 1; // scouts run hotter
-    const speed = clamp(dist * 1.1, 0, ESCORT_SPEED * roleSpeed * (this.recalling ? 1.4 : 1));
+    const speed = clamp(engaged && !this.defender ? ESCORT_SPEED : dist * 1.1, 0, ESCORT_SPEED * roleSpeed * (this.recalling ? 1.4 : 1));
     if (dist > 1e-3) this._desired.divideScalar(dist).multiplyScalar(speed);
     this.velocity.lerp(this._desired, 1 - Math.exp(-2.6 * dt));
     this.position.addScaledVector(this.velocity, dt);
@@ -181,13 +184,12 @@ export class EscortShip extends ShipBase {
     const target = engaged;
     this._dir.copy(target ? target.position : goal).sub(this.position);
     if (this._dir.lengthSq() > 1) {
-      this._dir.normalize();
-      this._q.setFromUnitVectors(FORWARD, this._dir);
-      this.quaternion.slerp(this._q, damp(3.5, dt));
+      if (target && !this.defender && this._pass.away) this._dir.copy(this.velocity);
+      faceAlong(this, this._dir, 3.5, dt);
     }
 
     // --- Turret fire at the acquired hostile ---
-    if (target && this._fireCooldown <= 0) {
+    if (target && this._fireCooldown <= 0 && canShoot(this, target)) {
       this._fireCooldown = FIRE_INTERVAL;
       const hp = this.hardpoints[Math.floor(Math.random() * this.hardpoints.length)];
       this._muzzle.copy(hp).applyQuaternion(this.quaternion).add(this.position);
@@ -292,5 +294,4 @@ export class EscortShip extends ShipBase {
   }
 }
 
-const FORWARD = new THREE.Vector3(0, 0, -1);
 const GOLDEN_ANG = Math.PI * (3 - Math.sqrt(5)); // Fibonacci-sphere spacing

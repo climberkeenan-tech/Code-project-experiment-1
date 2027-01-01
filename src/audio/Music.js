@@ -164,7 +164,7 @@ export class Music {
     const player = this.game.player;
     if (!enemies || !player) return false;
     for (const enemy of enemies.enemies) {
-      if (enemy.state === 'chase' || enemy.state === 'attack') {
+      if (enemy.state !== 'patrol' && enemy.state !== 'retreat') {
         if (enemy.position.distanceTo(player.position) < 2200) return true;
       }
     }

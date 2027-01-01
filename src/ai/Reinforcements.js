@@ -2,16 +2,16 @@ import * as THREE from 'three';
 import { PLAYER_SHIP_BY_ID } from '../ship/ShipFactory.js';
 
 /**
- * Kill-escalation: every hostile the player destroys calls in TWO
- * replacements a few seconds later, spawning just outside visual range.
- * Stand and fight and the swarm keeps growing until it overwhelms you —
- * the intended escape hatch is the hyperdrive: engaging warp cancels every
- * pending reinforcement (and the despawner cleans up whatever you outran).
+ * Reserves: a fight grows before it ends. Each hostile the player destroys
+ * calls in up to two more from that group's reserves, which are as many ships
+ * as the group had. When the last of them is gone the area is secured and
+ * pays a bonus, so standing your ground is a choice with a prize at the end;
+ * running is the other one (the hyperdrive calls everything off).
  *
- * Exceptions that keep it fair:
- *  - killing the apex hunter buys peace, never war
- *  - a hard ceiling on live hostiles so the swarm stays fightable (and
- *    the frame rate survives)
+ * Exceptions:
+ *  - the apex hunter, the Leviathan's garrison and mission targets have no
+ *    reserves of this kind
+ *  - a ceiling on live hostiles keeps the swarm fightable, and the frame rate
  *  - capital kills call in smaller escorts, not more capitals
  */
 
@@ -30,6 +30,9 @@ export class Reinforcements {
     this.game = game;
     /** @type {Array<{type: string, timer: number}>} */
     this.queue = [];
+    /** @type {{reserves: number, kills: number, worth: number}|null} */
+    this.fight = null;
+    this._check = 0;
     this._dir = new THREE.Vector3();
 
     game.events.on('enemy:killed', (ship) => {
@@ -39,26 +42,56 @@ export class Reinforcements {
       if (ship.hubGuard) return;
       // Mission kills don't call for revenge — the contract is the fight.
       if (game.missions?.active) return;
+      this.fight ??= { reserves: Math.min(8, this._hostiles() + 1), kills: 0, worth: 0 };
+      const { fight } = this;
+      fight.kills++;
+      fight.worth += ship.stats.credits ?? 0;
       const type = REPLACEMENT[ship.type] ?? ship.type;
+      const count = Math.min(2, fight.reserves);
+      fight.reserves -= count;
       const firstWave = this.queue.length === 0;
-      for (let i = 0; i < 2; i++) {
+      for (let i = 0; i < count; i++) {
         this.queue.push({ type, timer: DELAY_MIN + Math.random() * (DELAY_MAX - DELAY_MIN) });
       }
-      if (firstWave) {
-        game.events.emit('combat:contact', { count: 2, label: 'reinforcements — warp out to escape' });
+      if (count && firstWave) {
+        game.events.emit('combat:contact', { count, label: 'reinforcements — warp out to escape' });
       }
+      if (!count && fight.reserves === 0 && this._hostiles() === 0 && !this.queue.length) this._secured();
     });
   }
 
+  /** Hostiles that belong to this fight and are still near it. */
+  _hostiles() {
+    const { player, enemies } = this.game;
+    return enemies.enemies.filter((e) => e.alive && e.squad && !e.hubGuard && e.position.distanceTo(player.position) < 7000).length;
+  }
+
+  _secured() {
+    const { kills, worth } = this.fight;
+    this.fight = null;
+    if (kills < 2) return;
+    const bonus = Math.round(worth * 0.5 / 5) * 5;
+    this.game.player.credits += bonus;
+    this.game.events.emit('combat:secured', { kills, credits: bonus });
+  }
+
   update(dt) {
-    if (this.queue.length === 0) return;
+    if (this.queue.length === 0 && !this.fight) return;
     const game = this.game;
     const player = game.player;
 
     // The escape hatch: hitting the hyperdrive (or dying) calls off the hunt.
     if (!player || !player.alive || game.warp?.engaged) {
       this.queue.length = 0;
+      this.fight = null;
       return;
+    }
+
+    // Survivors can also run off or be shot down by allies.
+    this._check -= dt;
+    if (this.fight && this._check <= 0) {
+      this._check = 1;
+      if (!this.queue.length && this._hostiles() === 0) this._secured();
     }
 
     for (let i = this.queue.length - 1; i >= 0; i--) {

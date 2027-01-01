@@ -99,30 +99,45 @@ for (const stats of Object.values(ENEMY_TYPES)) {
   stats.detectRange = Math.round(stats.detectRange * 1.3);
 }
 
-/** AI states — see `_updateAI` for the transition graph. */
+/** What a pilot is doing. */
 const State = {
-  PATROL: 'patrol',
-  CHASE: 'chase',
-  ATTACK: 'attack',
-  EVADE: 'evade',
-  RETREAT: 'retreat',
+  PATROL: 'patrol', // flying formation between waypoints
+  CHASE: 'chase', // closing in
+  ATTACK: 'attack', // a gun run, or circling and shelling for big ships
+  EXTEND: 'extend', // past the target and away, to turn back with room
+  FLANK: 'flank', // waiting for a turn, working round behind the target
+  EVADE: 'evade', // someone is shooting at me
+  RETREAT: 'retreat', // badly hurt
 };
+
+const BOLT_SPEED = 480; // as in WeaponSystem
+/** How far each class flies past before turning back. */
+const EXTEND_TO = { scout: 340, fighter: 460, heavy: 620 };
 
 let nextEnemyId = 1;
 
+const _v = new THREE.Vector3();
+const _w = new THREE.Vector3();
+const _n = new THREE.Vector3();
+
 /**
- * A hostile ship driven by a five-state combat FSM.
+ * A hostile ship and the pilot inside it.
  *
  * Movement uses the same "smoothed angular rates + forward thrust" model as
  * the player, so enemies obey identical flight feel and can never cheat
- * physics. Steering converts a desired world direction into proportional
- * pitch/yaw commands in ship-local space, with sphere-obstacle deflection
- * (planets, asteroids) applied first.
+ * physics. A pilot turns a wanted direction into pitch and yaw.
+ *
+ * Small craft fight in passes: close in leading the target, fire bursts,
+ * break off before colliding, extend, turn back. Only a few may attack the
+ * player at once (EnemyManager.mayAttack); the others work their way round
+ * behind. Someone with the player on their tail breaks, corkscrews, brakes,
+ * hides behind a rock or drags the player past a wingman. Capital ships
+ * circle at their preferred range and fire from any angle.
  */
 export class EnemyShip extends ShipBase {
   /**
    * @param {import('../core/Game.js').Game} game
-   * @param {'scout'|'fighter'|'heavy'} type
+   * @param {keyof typeof ENEMY_TYPES} type
    * @param {THREE.Vector3} homeCenter patrol anchor (render space)
    * @param {number} patrolRadius
    */
@@ -132,6 +147,7 @@ export class EnemyShip extends ShipBase {
     this.type = type;
     this.stats = ENEMY_TYPES[type];
     this.id = nextEnemyId++;
+    this.big = !!(this.stats.turret || this.stats.kiteRange);
 
     this.hullMax = this.hull = this.stats.hull;
     this.shieldMax = this.shield = this.stats.shield;
@@ -141,8 +157,14 @@ export class EnemyShip extends ShipBase {
     this.state = State.PATROL;
     this.homeCenter = homeCenter.clone();
     this.patrolRadius = patrolRadius;
-
     this.rng = new Rng(`enemy:${this.id}:${Math.random()}`);
+
+    /** @type {import('./Squad.js').Squad|null} set by the manager */
+    this.squad = null;
+    /** Holds one of the turns to attack the player. */
+    this.cleared = false;
+    this.slot = 0;
+    this.callsign = 'Raider';
 
     // Patrol waypoint (regenerated on arrival).
     this.waypoint = new THREE.Vector3();
@@ -152,11 +174,25 @@ export class EnemyShip extends ShipBase {
     this.fireCooldown = this.rng.range(0, this.stats.fireInterval);
     this.stateTime = 0;
     this._lostSightTime = 0;
-    this._evadeDir = new THREE.Vector3();
-    this._evadeDuration = 0;
-    this._attackRunTime = 0;
+    this._runTime = 0;
+    this._burst = 0;
+    this._think = this.rng.range(0, 0.25);
+    /** No new dodge before this runs out: everyone can be hit sometimes. */
+    this._dodgeRest = 0;
+    this._dodge = 'break';
+    this._dodgeTime = 0;
+    this._dodgeDir = new THREE.Vector3();
+    this._shelter = null;
+    this._extendTo = 400;
+    this._patched = false;
+    /** Burner: above 1 flies faster than the class's fighting speed. */
+    this._burn = 1;
+    this._agility = 1;
+    /** Side this ship circles to, and the axis big ships orbit about. */
+    this._hand = this.id % 2 ? 1 : -1;
+    this._orbitAxis = new THREE.Vector3(this.rng.range(-0.5, 0.5), this._hand, this.rng.range(-0.5, 0.5)).normalize();
 
-    /** Weapon system (Phase 4) reads this to spawn bolts. */
+    /** Weapon system reads this to spawn bolts. */
     this.triggerHeld = false;
 
     /**
@@ -218,24 +254,44 @@ export class EnemyShip extends ShipBase {
     );
   }
 
+  /** In the fight and not busy saving their own skin. */
+  get canHelp() {
+    return !this.big && (this.state === State.FLANK || this.state === State.CHASE || this.state === State.EXTEND);
+  }
+
   /** Called by combat when this ship takes a hit. */
   notifyHit() {
     if (!this.alive) return;
-    // Getting shot mid-patrol is an instant aggro.
-    if (this.state === State.PATROL) this._setState(State.CHASE);
-    // Skilled pilots juke after taking damage.
-    else if (this.state !== State.RETREAT && this.rng.chance(this.stats.evadeSkill * 0.7)) {
-      this._startEvade();
-    }
+    // Getting shot mid-patrol brings the whole squad.
+    if (this.state === State.PATROL) this._raiseAlarm();
+    else if (this.rng.chance(this.stats.evadeSkill * 1.3)) this._startDodge();
   }
 
   /** Called by combat when player fire passes close by. */
   notifyNearMiss() {
-    if (!this.alive || this.state === State.RETREAT) return;
-    if ((this.state === State.CHASE || this.state === State.ATTACK)
-      && this.rng.chance(this.stats.evadeSkill * 0.4)) {
-      this._startEvade();
-    }
+    if (!this.alive || this.state === State.PATROL) return;
+    if (this.rng.chance(this.stats.evadeSkill * 0.8)) this._startDodge();
+  }
+
+  /** Run for it (the leader is dead, or the hull is nearly gone). */
+  flee() {
+    if (this.fearless || this.stats.apex) return;
+    this._setState(State.RETREAT);
+  }
+
+  /** A wingman asked for help: drop everything and go for their attacker. */
+  assist() {
+    this._setState(State.CHASE);
+    this._eager = 5;
+  }
+
+  /** Time until the next shot: two quick ones, then a breath. */
+  nextShotDelay() {
+    const { fireInterval, weapon } = this.stats;
+    const spread = 0.85 + Math.random() * 0.3;
+    if (this.big || weapon === 'missile') return fireInterval * spread;
+    this._burst ^= 1;
+    return this._burst ? 0.17 : (fireInterval * 2.5 - 0.17) * spread;
   }
 
   /**
@@ -278,195 +334,377 @@ export class EnemyShip extends ShipBase {
     return best;
   }
 
-  _startEvade() {
-    // Dodge perpendicular to the line of sight, random handedness.
-    const from = this.victim ?? this.game.player;
-    this._toTarget.copy(from.position).sub(this.position).normalize();
-    const [ux, uy, uz] = this.rng.unitVector();
-    this._evadeDir.set(ux, uy, uz).cross(this._toTarget);
-    if (this._evadeDir.lengthSq() < 0.05) this._evadeDir.set(0, 1, 0);
-    this._evadeDir.normalize();
-    this._evadeDuration = this.rng.range(0.7, 1.6);
-    this._setState(State.EVADE);
+  _raiseAlarm() {
+    for (const m of this.squad?.members ?? [this]) {
+      if (m.state === State.PATROL) m._setState(State.CHASE);
+    }
+    this.squad?.say(this.squad.leader, 'contact');
+    this.game.events.emit('enemy:detected-player', this);
   }
 
   _setState(state) {
     if (this.state === state) return;
     this.state = state;
     this.stateTime = 0;
+    // Hand the turn to attack back unless this is the attack.
+    if (state !== State.ATTACK && state !== State.CHASE) this.cleared = false;
+    if (state === State.ATTACK) this._runTime = this.stats.attackRunTime * this.rng.range(0.7, 1.2);
+    if (state === State.EXTEND) {
+      // Past the target and off to one side, never straight back into it.
+      this.getForward(this._dodgeDir);
+      const [x, y, z] = this.rng.unitVector();
+      this._dodgeDir.addScaledVector(_v.set(x, y, z), 0.55).normalize();
+      this._extendTo = (EXTEND_TO[this.type] ?? 450) * this.rng.range(0.8, 1.3);
+    }
   }
+
+  // ------------------------------------------------------------------
+  // Dodging
+  // ------------------------------------------------------------------
+
+  /** Is the player lined up on this ship and close enough to hurt it? */
+  _underTheGun() {
+    const { player } = this.game;
+    if (!player?.alive || this.game.mode !== 'flight') return false;
+    _v.copy(this.position).sub(player.position);
+    const d = _v.length();
+    return d < 750 && player.getForward(_w).dot(_v) > d * 0.982;
+  }
+
+  _startDodge() {
+    if (this.big || this._dodgeRest > 0 || this.state === State.EVADE) return;
+    const { player } = this.game;
+    const from = _v.copy(player.position).sub(this.position);
+    const d = from.length();
+    from.divideScalar(Math.max(d, 1e-3));
+    this.getForward(this._fwd);
+    const behind = from.dot(this._fwd) < -0.2;
+    const { rng } = this;
+
+    let move = rng.chance(0.5) ? 'corkscrew' : 'break';
+    let time = rng.range(1.0, 1.9);
+    const shelter = rng.chance(0.4) ? this._findShelter(player) : null;
+    const helper = behind ? this.squad?.helperFor(this) : null;
+    if (shelter) {
+      move = 'cover';
+      time = 4;
+      this._shelter = shelter;
+      this.squad?.say(this, 'cover');
+    } else if (helper && rng.chance(0.6)) {
+      // Lead the player past a wingman, who turns in on them.
+      move = 'drag';
+      time = 3.2;
+      this._shelter = helper;
+      helper.assist();
+      this.squad.say(this, 'tail');
+      this.squad.say(helper, 'assist', 1.9);
+    } else if (behind && d < 280 && rng.chance(0.45)) {
+      move = 'brake';
+      time = 1.3;
+      this.squad?.say(this, 'overshoot');
+    }
+    this._dodge = move;
+    this._dodgeTime = time;
+    // Across the line of fire, whichever way is less of a turn.
+    const [x, y, z] = rng.unitVector();
+    this._dodgeDir.set(x, y, z).cross(from);
+    if (this._dodgeDir.lengthSq() < 0.05) this._dodgeDir.set(0, 1, 0);
+    this._dodgeDir.normalize();
+    if (this._dodgeDir.dot(this._fwd) < -0.2) this._dodgeDir.negate();
+    this._dodgeDir.addScaledVector(this._fwd, 0.35).normalize();
+    this._dodgeRest = time + rng.range(1.2, 3.2) * (1.5 - this.stats.evadeSkill);
+    this._setState(State.EVADE);
+  }
+
+  /** A rock nearby to put between this ship and the player. */
+  _findShelter(player) {
+    let best = null;
+    let bestD = 700 ** 2;
+    for (const field of this.game.asteroidFields ?? []) {
+      if (field.center.distanceTo(this.position) > field.radius * 1.3) continue;
+      _w.copy(this.position).sub(field.center);
+      _n.copy(player.position).sub(field.center);
+      for (const rock of field.rocks) {
+        if (rock.dead || rock.r < Math.max(14, this.radius * 1.5)) continue;
+        const d = (rock.x - _w.x) ** 2 + (rock.y - _w.y) ** 2 + (rock.z - _w.z) ** 2;
+        const toPlayer = (rock.x - _n.x) ** 2 + (rock.y - _n.y) ** 2 + (rock.z - _n.z) ** 2;
+        if (d < bestD && d < toPlayer) { bestD = d; best = { field, rock }; }
+      }
+    }
+    return best;
+  }
+
+  // ------------------------------------------------------------------
+  // Every frame
+  // ------------------------------------------------------------------
 
   update(dt, elapsed) {
     this.shieldFx.update(dt);
     if (!this.alive) return;
     this.stateTime += dt;
     this.fireCooldown -= dt;
+    this._dodgeRest -= dt;
+    this._eager = Math.max(0, (this._eager ?? 0) - dt);
 
     const player = this.game.player;
-    const playerAlive = player && player.alive;
-    const victim = this._pickVictim(dt, playerAlive);
-    const distToVictim = victim
+    const victim = this._pickVictim(dt, player && player.alive);
+    const range = victim
       ? this._toTarget.copy(victim.position).sub(this.position).length()
       : Infinity;
 
-    this._updateAI(dt, distToVictim, !!victim);
+    this._burn = 1;
+    this._agility = 1;
+    this.triggerHeld = false;
+    const pace = this._decide(dt, victim, range);
+    this._keepClear(victim, range);
+    this._avoidObstacles();
+    this._steerToward(this._desired, dt);
+    this._applyThrust(pace, dt);
 
     // Common integration + defense.
     this.integrate(dt);
     this.updateDefense(dt);
-    this.glow.update(this._throttle, this.state === State.RETREAT ? 0.6 : 0, elapsed + this.id);
+    this.glow.update(this._throttle, clamp((this._burn - 1) * 1.6, 0, 0.9), elapsed + this.id);
   }
 
-  /**
-   * State transition + steering logic.
-   *
-   *  PATROL --sees player / shot--> CHASE
-   *  CHASE --in range & aligned--> ATTACK   --run expires--> EVADE
-   *  ATTACK/CHASE --hit & skilled--> EVADE  --timer--> CHASE
-   *  any --hull < 28%--> RETREAT --safe distance--> PATROL
-   */
-  _updateAI(dt, distToVictim, victimAlive) {
-    const stats = this.stats;
-    const victim = this.victim;
-    this.triggerHeld = false;
+  /** Choose what to do; sets `_desired` and returns how hard to push. */
+  _decide(dt, victim, range) {
+    const { stats, squad } = this;
 
-    // The apex never patrols, never loses you, never retreats.
-    if (stats.apex && victimAlive && this.state === State.PATROL) {
-      this._setState(State.CHASE);
-    }
-
-    // Universal retreat check (apex excluded: it does not know fear; the
-    // Leviathan's garrison sets `fearless` — it defends to the death).
-    if (!stats.apex && !this.fearless
-      && this.state !== State.RETREAT && this.hull / this.hullMax < 0.28) {
+    if (stats.apex && victim && this.state === State.PATROL) this._setState(State.CHASE);
+    // Hurt badly: get out. The apex and the fortress garrison never do.
+    if (!stats.apex && !this.fearless && !this._patched && this.state !== State.RETREAT
+      && this.hull / this.hullMax < 0.28) {
       this._setState(State.RETREAT);
+      squad?.say(this, 'retreat');
       this.game.events.emit('enemy:retreating', this);
     }
+    if (!victim && this.state !== State.PATROL && this.state !== State.RETREAT) this._setState(State.PATROL);
 
-    let speedFactor = 0.45; // patrol cruise
-    let target = this.waypoint;
+    // A glance over the shoulder a few times a second.
+    this._think -= dt;
+    if (this._think <= 0) {
+      this._think = 0.25;
+      if (this.state !== State.PATROL && this.state !== State.RETREAT
+        && this._underTheGun() && this.rng.chance(stats.evadeSkill * 0.55)) this._startDodge();
+    }
 
     switch (this.state) {
-      case State.PATROL: {
-        if (this.position.distanceTo(this.waypoint) < 60) this._pickPatrolWaypoint();
-        if (victimAlive && distToVictim < stats.detectRange) {
-          this._setState(State.CHASE);
-          this.game.events.emit('enemy:detected-player', this);
-        }
-        break;
-      }
+      case State.PATROL: return this._patrol(victim, range);
+      case State.CHASE: return this._chase(dt, victim, range);
+      case State.ATTACK: return this.big ? this._circle(dt, victim, range) : this._gunRun(dt, victim, range);
+      case State.FLANK: return this._flank(victim, range);
+      case State.EXTEND:
+        this._desired.copy(this._dodgeDir);
+        this._burn = 1.35;
+        if (range > this._extendTo || this.stateTime > 5) this._setState(State.CHASE);
+        return 1;
+      case State.EVADE: return this._evade(victim);
+      default: return this._retreat(victim, range);
+    }
+  }
 
-      case State.CHASE: {
-        if (!victimAlive) { this._setState(State.PATROL); break; }
-        target = victim.position;
-        speedFactor = 1;
-        // Lose interest if the prey outruns detection for a while.
-        if (distToVictim > stats.detectRange * 1.8) {
-          this._lostSightTime += dt;
-          if (this._lostSightTime > 5) {
-            this._lostSightTime = 0;
-            this._setState(State.PATROL);
-          }
-        } else {
-          this._lostSightTime = 0;
-        }
-        // Turret ships open fire from any angle; gunships must line up first.
-        if (distToVictim < stats.fireRange && (stats.turret || this._isAlignedWith(victim, 0.93))) {
-          this._setState(State.ATTACK);
-          this._attackRunTime = stats.attackRunTime;
-        }
-        break;
-      }
+  _patrol(victim, range) {
+    if (victim && range < this.stats.detectRange) {
+      this._raiseAlarm();
+      return 1;
+    }
+    const lead = this.squad?.leader;
+    if (!lead || lead === this || lead.state !== State.PATROL) {
+      if (this.position.distanceTo(this.waypoint) < 60 + this.radius) this._pickPatrolWaypoint();
+      this._desired.copy(this.waypoint).sub(this.position).normalize();
+      return 0.45;
+    }
+    // Wingmen sit in a V behind the leader and match its pace.
+    const rank = Math.ceil(this.slot / 2);
+    const gap = lead.radius + this.radius + 26;
+    _v.set((this.slot % 2 ? 1 : -1) * rank * gap, rank * gap * 0.12, rank * gap * 0.9)
+      .applyQuaternion(lead.quaternion).add(lead.position).sub(this.position);
+    const off = _v.length();
+    lead.getForward(_w);
+    this._desired.copy(_v).divideScalar(Math.max(off, 1e-3)).lerp(_w, clamp(1 - off / 120, 0, 0.85)).normalize();
+    return clamp(0.45 + (_v.dot(_w) / 160), 0.2, 1);
+  }
 
-      case State.ATTACK: {
-        if (!victimAlive) { this._setState(State.PATROL); break; }
-        target = victim.position;
-        this._attackRunTime -= dt;
-
-        if (stats.weapon === 'missile') {
-          // Missile boats kite: hold at range and lob homing warheads.
-          // Aim is forgiving because the missile does the tracking; turret
-          // hulls launch from any facing.
-          const kite = stats.kiteRange || 600;
-          speedFactor = distToVictim < kite ? 0.45 : 0.85;
-          this.triggerHeld = distToVictim < stats.fireRange
-            && (stats.turret || this._isAlignedWith(victim, 0.72));
-          if (this._attackRunTime <= 0) this._startEvade();
-          else if (distToVictim > stats.fireRange * 1.4) this._setState(State.CHASE);
-        } else if (stats.turret) {
-          // Turret gun platforms: hold station near kite range, fire freely.
-          const kite = stats.kiteRange || 400;
-          speedFactor = distToVictim < kite ? 0.3 : 0.7;
-          this.triggerHeld = distToVictim < stats.fireRange;
-          if (distToVictim > stats.fireRange * 1.5) this._setState(State.CHASE);
-        } else {
-          // Gunships close in and strafe. Bleed speed near the merge.
-          speedFactor = clamp(distToVictim / 220, 0.35, 1);
-          // Loosened from 0.988 so enemies actually land shots (playtest fix).
-          this.triggerHeld = this._isAlignedWith(victim, 0.965) && distToVictim < stats.fireRange;
-          if (distToVictim < 70 || this._attackRunTime <= 0) {
-            this._startEvade();
-          } else if (distToVictim > stats.fireRange * 1.35) {
-            this._setState(State.CHASE);
-          }
-        }
-
-        // Carriers launch escorts while engaged (capped so the swarm stays fair).
-        if (stats.deploys) {
-          this._deployCooldown = (this._deployCooldown ?? 2) - dt;
-          if (this._deployCooldown <= 0 && this.game.enemies.enemies.length < 14) {
-            this._deployCooldown = 9;
-            const spawnPos = this.position.clone();
-            spawnPos.x += (Math.random() - 0.5) * 60;
-            spawnPos.y += 20;
-            const fighter = this.game.enemies.spawn(stats.deploys, spawnPos, this.homeCenter);
-            fighter.region = this.region;
-            fighter.state = State.CHASE; // launches hot
-          }
-        }
-        break;
-      }
-
-      case State.EVADE: {
-        speedFactor = 1;
-        if (this.stateTime > this._evadeDuration) {
-          this._setState(victimAlive ? State.CHASE : State.PATROL);
-        }
-        break;
-      }
-
-      case State.RETREAT: {
-        speedFactor = 1.1; // adrenaline
-        if (!victimAlive || distToVictim > 1400) {
-          this._setState(State.PATROL);
-          this._pickPatrolWaypoint();
-        }
-        break;
-      }
+  _chase(dt, victim, range) {
+    const { stats } = this;
+    this._pursue(victim, range);
+    // Burners until the guns reach, so nobody can simply cruise away. They
+    // stop short of the player's own boost, which still outruns everyone.
+    if (range > stats.fireRange * 0.7 && !this.big) {
+      const wanted = victim.velocity.length() + clamp((range - stats.fireRange * 0.5) * 0.35, 15, 170);
+      this._burn = clamp(wanted / stats.maxSpeed, 1, 3);
     }
 
-    // --- Desired direction ---
-    const kiteAway = this.state === State.ATTACK && stats.weapon === 'missile'
-      && victimAlive && distToVictim < (stats.kiteRange || 600) * 0.8;
-    if (this.state === State.EVADE) {
-      this._desired.copy(this._evadeDir);
-    } else if ((this.state === State.RETREAT || kiteAway) && victimAlive) {
-      this._desired.copy(this.position).sub(victim.position).normalize();
-    } else {
-      this._desired.copy(target).sub(this.position);
-      const dist = this._desired.length();
-      if (dist > 1e-3) this._desired.divideScalar(dist);
-      else this._desired.set(0, 0, -1);
-      // Lead the prey slightly while attacking so bolts connect.
-      if (this.state === State.ATTACK && victimAlive) {
-        this._desired.addScaledVector(victim.velocity, clamp(dist / 900, 0, 0.4) / 900)
-          .normalize();
+    // Lose interest if the prey outruns detection for a while.
+    this._lostSightTime = range > stats.detectRange * 1.8 ? this._lostSightTime + dt : 0;
+    if (this._lostSightTime > 5) {
+      this._lostSightTime = 0;
+      this._setState(State.PATROL);
+    } else if (this.big) {
+      if (range < Math.min(stats.fireRange, (stats.kiteRange ?? 500) * 1.35)) this._setState(State.ATTACK);
+      this.triggerHeld = range < stats.fireRange && stats.turret;
+    } else if (range > stats.fireRange * 2.4) this.cleared = false;
+    else if (range < stats.fireRange * 1.9 && !this._eager && !this.game.enemies.mayAttack(this)) {
+      this._setState(State.FLANK);
+      this.squad?.say(this, 'flank');
+    } else if (range < stats.fireRange && this._isAlignedWith(victim, 0.9)) {
+      this._setState(State.ATTACK);
+    }
+    return 1;
+  }
+
+  /** Small craft: in, guns, out. */
+  _gunRun(dt, victim, range) {
+    const { stats } = this;
+    this._pursue(victim, range);
+    this._runTime -= dt;
+    const contact = this.radius + victim.radius + 45;
+    this.triggerHeld = range < stats.fireRange && this._isAlignedWith(victim, 0.955);
+    if (range < contact || this._runTime <= 0 || (this.stateTime > 1.2 && !this._isAlignedWith(victim, 0.25))) {
+      this._setState(State.EXTEND);
+    } else if (range > stats.fireRange * 1.35) this._setState(State.CHASE);
+    // Bleed speed near the merge.
+    return clamp(range / 240, 0.5, 1);
+  }
+
+  /** Big ships: broadside on, holding their favourite distance. */
+  _circle(dt, victim, range) {
+    const { stats } = this;
+    const hold = stats.kiteRange ?? 500;
+    _v.copy(this.position).sub(victim.position).divideScalar(Math.max(range, 1));
+    this._desired.crossVectors(this._orbitAxis, _v);
+    if (this._desired.lengthSq() < 0.05) this._desired.set(1, 0, 0);
+    this._desired.normalize().addScaledVector(_v, clamp(((hold - range) / hold) * 2.2, -1.4, 1.4)).normalize();
+    this.triggerHeld = range < stats.fireRange && (stats.turret || this._isAlignedWith(victim, -0.3));
+    if (range > stats.fireRange * 1.4) this._setState(State.CHASE);
+    if (stats.deploys) this._deploy(dt);
+    return 0.8;
+  }
+
+  /** Waiting for a turn: work round to the target's blind side. */
+  _flank(victim, range) {
+    const { stats } = this;
+    victim.getForward(_w);
+    _v.copy(this.position).sub(victim.position);
+    const behind = -_v.dot(_w) / Math.max(range, 1);
+    // A point behind and to one side; the slot keeps flankers apart.
+    _n.set(this._hand, 0.35 * ((this.slot % 3) - 1), 0).applyQuaternion(victim.quaternion);
+    this._desired.copy(victim.position).addScaledVector(_w, -380).addScaledVector(_n, 300 + this.slot * 45)
+      .addScaledVector(victim.velocity, 0.8).sub(this.position);
+    const off = this._desired.length();
+    this._desired.divideScalar(Math.max(off, 1));
+    this._burn = clamp((victim.velocity.length() * 1.1) / stats.maxSpeed, 1, 2.2);
+    const ready = behind > 0.35 || off < 160 || this.stateTime > 5;
+    if (this._eager || (ready && this.game.enemies.mayAttack(this))) this._setState(State.CHASE);
+    return range > 1200 || off > 250 ? 1 : 0.75;
+  }
+
+  _evade(victim) {
+    this._agility = 1.3;
+    this._burn = 1.25;
+    let pace = 1;
+    if (this._dodge === 'corkscrew') {
+      const a = this.stateTime * 3.4 * this._hand;
+      this.getForward(this._fwd);
+      _v.set(Math.cos(a), Math.sin(a), 0).applyQuaternion(this.quaternion);
+      this._desired.copy(this._fwd).addScaledVector(_v, 1.1).normalize();
+    } else if (this._dodge === 'brake') {
+      // Chop the throttle, and turn onto whoever shoots past.
+      this._burn = 1;
+      pace = 0.2;
+      this.getForward(this._desired).addScaledVector(this._dodgeDir, this.stateTime > 0.5 ? 1 : 0.25).normalize();
+    } else if (this._dodge === 'drag' && this._shelter?.alive) {
+      this._desired.copy(this._shelter.position).sub(this.position).normalize()
+        .addScaledVector(this._dodgeDir, 0.35 * Math.sin(this.stateTime * 3)).normalize();
+    } else if (this._dodge === 'cover' && this._shelter?.rock) {
+      const { field, rock } = this._shelter;
+      _n.set(rock.x, rock.y, rock.z).add(field.center);
+      _v.copy(_n).sub(this.game.player.position).normalize();
+      this._desired.copy(_n).addScaledVector(_v, rock.r * 2 + 50).sub(this.position).normalize();
+    } else this._desired.copy(this._dodgeDir);
+
+    if (this.stateTime > this._dodgeTime) {
+      this._shelter = null;
+      this._setState(victim ? State.CHASE : State.PATROL);
+      if (this._dodge === 'brake') this._eager = 3;
+    }
+    return pace;
+  }
+
+  _retreat(victim, range) {
+    this._burn = 1.3;
+    const danger = victim ?? this.game.player;
+    this._desired.copy(this.position).sub(danger.position).normalize();
+    // Weave, or the run home is a shooting gallery.
+    _v.set(Math.cos(this.stateTime * 1.9), Math.sin(this.stateTime * 1.3), 0).applyQuaternion(this.quaternion);
+    this._desired.addScaledVector(_v, 0.45).normalize();
+    if (!victim || range > 1700 || this.stateTime > 22) {
+      // Safe: patch the worst of it up, once, and come back for more.
+      if (this.hull / this.hullMax < 0.28) {
+        this.hull = this.hullMax * 0.4;
+        this._patched = true;
+        this.squad?.say(this, 'back');
+      }
+      this._setState(State.PATROL);
+      this._pickPatrolWaypoint();
+    }
+    return 1;
+  }
+
+  // ------------------------------------------------------------------
+  // Steering
+  // ------------------------------------------------------------------
+
+  /** Nose ahead of the target, where the shots have to go. */
+  _pursue(victim, range) {
+    const t = clamp(range / BOLT_SPEED, 0, 1.4);
+    this._desired.copy(victim.position).sub(this.position)
+      .addScaledVector(victim.velocity, t).addScaledVector(this.velocity, -t * 0.5);
+    if (this._desired.lengthSq() > 1e-4) this._desired.normalize();
+    else this.getForward(this._desired);
+  }
+
+  /** Don't fly into comrades or the target. */
+  _keepClear(victim, range) {
+    for (const other of this.game.enemies.enemies) {
+      if (other === this || !other.alive) continue;
+      _v.copy(this.position).sub(other.position);
+      const room = this.radius + other.radius + 40;
+      const d2 = _v.lengthSq();
+      if (d2 > room * room || d2 < 1e-4) continue;
+      const d = Math.sqrt(d2);
+      this._desired.addScaledVector(_v, ((1 - d / room) * 1.4) / d);
+    }
+    if (victim) {
+      const room = this.radius + victim.radius + 30;
+      if (range < room) this._desired.addScaledVector(_v.copy(this.position).sub(victim.position), 1.8 / Math.max(range, 1));
+    }
+    // Rocks straight ahead: go over the top.
+    if (!this.big) {
+      for (const field of this.game.asteroidFields ?? []) {
+        if (field.center.distanceTo(this.position) > field.radius * 1.5) continue;
+        _v.copy(this.position).addScaledVector(this.velocity, 0.55);
+        if (field.sphereHit(_v, this.radius + 12)) {
+          this.getUp(_w);
+          this._desired.addScaledVector(_w, 1.3);
+        }
       }
     }
+    this._desired.normalize();
+  }
 
-    this._avoidObstacles();
-    this._steerToward(this._desired, dt);
-    this._applyThrust(speedFactor, dt);
+  /** Carriers launch escorts while engaged (capped so the swarm stays fair). */
+  _deploy(dt) {
+    this._deployCooldown = (this._deployCooldown ?? 2) - dt;
+    if (this._deployCooldown > 0 || this.game.enemies.enemies.length >= 14) return;
+    this._deployCooldown = 9;
+    const at = this.position.clone();
+    at.x += (Math.random() - 0.5) * 60;
+    at.y += 20;
+    const fighter = this.game.enemies.spawn(this.stats.deploys, at, this.homeCenter);
+    fighter.region = this.region;
+    fighter.state = State.CHASE; // launches hot
   }
 
   /** True when the nose points near the given ship. */
@@ -499,7 +737,7 @@ export class EnemyShip extends ShipBase {
 
   /** Proportional controller: world direction → pitch/yaw/roll rates. */
   _steerToward(worldDir, dt) {
-    const stats = this.stats;
+    const turnRate = this.stats.turnRate * this._agility;
     this._quatInv.copy(this.quaternion).invert();
     this._local.copy(worldDir).applyQuaternion(this._quatInv);
 
@@ -510,10 +748,10 @@ export class EnemyShip extends ShipBase {
 
     const response = damp(6, dt);
     this.angularRates.x = lerp(
-      this.angularRates.x, clamp(pitchError * 2.5, -stats.turnRate, stats.turnRate), response,
+      this.angularRates.x, clamp(pitchError * 2.5, -turnRate, turnRate), response,
     );
     this.angularRates.y = lerp(
-      this.angularRates.y, clamp(-yawError * 2.5, -stats.turnRate * 0.85, stats.turnRate * 0.85), response,
+      this.angularRates.y, clamp(-yawError * 2.5, -turnRate * 0.85, turnRate * 0.85), response,
     );
     // Bank into the turn — reads naturally and hides yaw slip.
     this.angularRates.z = lerp(
@@ -532,10 +770,10 @@ export class EnemyShip extends ShipBase {
   _applyThrust(speedFactor, dt) {
     const stats = this.stats;
     this.getForward(this._fwd);
-    this.velocity.addScaledVector(this._fwd, stats.accel * dt);
+    this.velocity.addScaledVector(this._fwd, stats.accel * this._burn * dt);
     this.velocity.multiplyScalar(Math.exp(-0.6 * dt));
 
-    const maxSpeed = stats.maxSpeed * speedFactor;
+    const maxSpeed = stats.maxSpeed * speedFactor * this._burn;
     const speed = this.velocity.length();
     if (speed > maxSpeed) {
       this.velocity.multiplyScalar(Math.pow(speed / maxSpeed, -Math.min(1, 8 * dt)));
