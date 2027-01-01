@@ -21,7 +21,8 @@ import { Explosions } from './fx/Explosions.js';
 import { ChaseCamera } from './camera/ChaseCamera.js';
 import { Sun } from './environment/Sun.js';
 import { Starfield } from './environment/Starfield.js';
-import { Nebulas } from './environment/Nebulas.js';
+import { DeepSky } from './environment/DeepSky.js';
+import { Galaxies } from './environment/Galaxies.js';
 import { createShipEnvironment, createSpaceEnvironment } from './environment/SpaceEnvMap.js';
 import { Universe } from './world/Universe.js';
 import { generateUniverse } from './world/UniverseGenerator.js';
@@ -161,7 +162,8 @@ game.addSystem('camera', chaseCamera);
 game.vegetation = game.addSystem('vegetation', new Vegetation(game));
 
 game.addSystem('starfield', new Starfield(game));
-game.addSystem('nebulas', new Nebulas(game));
+game.addSystem('deepSky', new DeepSky(game));
+game.addSystem('galaxies', new Galaxies(game));
 
 // --- Audio + UI ---
 game.addSystem('ship-sounds', new ShipSounds(game));

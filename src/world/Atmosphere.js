@@ -65,7 +65,10 @@ const FRAG = /* glsl */ `
     vec3 color = skyRadiance(ro, rd, tNear, tFar, uPlanetCenter, uPlanetRadius, thickness, uSunDir, uScatter);
     // Seen from outside, the limb is a thin bright line; give it its glow.
     float outside = smoothstep(0.6, 2.5, (length(ro - uPlanetCenter) - uPlanetRadius) / thickness);
-    gl_FragColor = vec4(color * (1.0 + 1.1 * outside), 1.0);
+    // On far planets that line is thinner than a pixel; at full strength it
+    // would draw an outline around them.
+    float fine = smoothstep(0.003, 0.03, thickness / length(ro - uPlanetCenter));
+    gl_FragColor = vec4(color * (1.0 + 1.1 * outside) * mix(0.16, 1.0, fine), 1.0);
   }
 `;
 

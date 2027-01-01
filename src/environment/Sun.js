@@ -68,7 +68,7 @@ export class Sun {
     const glowTex = getGlowTexture(256, 1.6);
     this.corona = new THREE.Sprite(new THREE.SpriteMaterial({
       map: glowTex,
-      color: new THREE.Color(0.62, 0.45, 0.24), // dimmed per playtest
+      color: new THREE.Color(0.3, 0.2, 0.1), // dimmed per playtest
       transparent: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
@@ -79,7 +79,7 @@ export class Sun {
 
     this.coronaInner = new THREE.Sprite(new THREE.SpriteMaterial({
       map: getGlowTexture(256, 3.2),
-      color: new THREE.Color(2.1, 1.6, 0.85), // dimmed per playtest
+      color: new THREE.Color(1.5, 1.1, 0.58), // dimmed per playtest
       transparent: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
@@ -196,7 +196,7 @@ export class Sun {
       }
     }
     this._placeDisc(nearPlanet, nearestPos, film.auto);
-    /** 0 = deep space/night … 1 = full daylight; Starfield/Nebulas fade on it. */
+    /** 0 = deep space/night … 1 = full daylight; the stars and DeepSky fade on it. */
     this.daylight = ambience;
   }
 

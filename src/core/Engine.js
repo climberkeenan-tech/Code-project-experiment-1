@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { GlowPass } from './post/GlowPass.js';
 import { ScenePass } from './post/ScenePass.js';
 import { FilmPass } from './post/FilmPass.js';
 
@@ -52,15 +52,10 @@ export class Engine {
     this.scenePass = new ScenePass(this.scene, this.camera, {
       samples: this.isMobile ? 2 : 4, effects: !this.isMobile,
     });
-    this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(512, 512),
-      0.65, // strength
-      0.5, // radius
-      0.85, // threshold — only genuinely bright pixels bloom
-    );
+    this.glowPass = new GlowPass({ strength: 0.9, spread: 0.72, threshold: 0.9 });
     this.filmPass = new FilmPass({ mobile: this.isMobile });
     this.composer.addPass(this.scenePass);
-    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(this.glowPass);
     this.composer.addPass(this.filmPass);
 
     /**

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Rng } from '../core/math/rng.js';
+import { GALAXY_NORTH } from './DeepSky.js';
 
 /**
  * Distant starfield: thousands of point stars on a far sphere that follows
@@ -52,8 +53,8 @@ const FRAG = /* glsl */ `
     // Soft round point.
     vec2 uv = gl_PointCoord - 0.5;
     float d = length(uv) * 2.0;
-    float a = smoothstep(1.0, 0.25, d);
-    if (a < 0.01) discard;
+    float a = exp(-d * d * 4.5) - 0.011;
+    if (a < 0.004) discard;
     gl_FragColor = vec4(vColor * vAlpha, a);
   }
 `;
@@ -83,7 +84,7 @@ export class Starfield {
     const phases = new Float32Array(total);
 
     // Galactic band orientation: a tilted great circle.
-    const bandNormal = new THREE.Vector3(0.35, 0.85, 0.4).normalize();
+    const bandNormal = GALAXY_NORTH;
     const bandU = new THREE.Vector3(1, 0, 0).cross(bandNormal).normalize();
     const bandV = new THREE.Vector3().crossVectors(bandNormal, bandU);
 
@@ -107,11 +108,12 @@ export class Starfield {
       positions[i * 3 + 2] = v.z * radius;
 
       // Size distribution: mostly faint, a scattering of bright beacons.
-      const magnitude = Math.pow(rng.next(), 3);
-      sizes[i] = 1.0 + magnitude * 3.4 + (rng.chance(0.01) ? 2.2 : 0);
+      const beacon = rng.chance(0.012) ? 1 : 0;
+      const magnitude = Math.pow(rng.next(), 7);
+      sizes[i] = 2.0 + magnitude * 2.2 + beacon * 2.6;
 
       const tint = STAR_COLORS[rng.int(0, STAR_COLORS.length - 1)];
-      const brightness = 0.5 + magnitude * 0.7;
+      const brightness = 0.16 + magnitude * 1.5 + beacon * 2.2;
       colors[i * 3] = tint[0] * brightness;
       colors[i * 3 + 1] = tint[1] * brightness;
       colors[i * 3 + 2] = tint[2] * brightness;

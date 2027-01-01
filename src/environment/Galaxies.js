@@ -1,19 +1,12 @@
 import * as THREE from 'three';
-import { SimplexNoise } from '../core/math/noise.js';
 import { Rng } from '../core/math/rng.js';
 
 /**
- * Deep-sky dressing: nebulas and distant galaxies.
- *
- * Both are camera-following billboards at "optical infinity" (like the
- * starfield), textured with canvases painted once at startup:
- *  - nebulas: multi-octave simplex clouds with hue-shifted cores
- *  - galaxies: two-arm logarithmic spirals stippled with soft dots
- *
- * Additive blending over the starfield gives the sky depth without any
- * texture downloads or per-frame cost beyond a position copy.
+ * Distant spiral galaxies: small camera-following billboards at "optical
+ * infinity", painted once at startup. The Milky Way and the nebulas are in
+ * DeepSky.js.
  */
-export class Nebulas {
+export class Galaxies {
   /** @param {import('../core/Game.js').Game} game */
   constructor(game) {
     this.game = game;
@@ -21,30 +14,6 @@ export class Nebulas {
     game.engine.scene.add(this.group);
 
     const rng = new Rng('deep-sky');
-
-    // --- Nebulas ---
-    const nebulaPalettes = [
-      { r: 0.55, g: 0.25, b: 0.75 }, // violet
-      { r: 0.2, g: 0.5, b: 0.7 }, // teal
-      { r: 0.65, g: 0.25, b: 0.45 }, // magenta rose
-      { r: 0.2, g: 0.3, b: 0.75 }, // deep blue
-      { r: 0.7, g: 0.4, b: 0.25 }, // ember
-    ];
-    for (let i = 0; i < 5; i++) {
-      const palette = nebulaPalettes[i % nebulaPalettes.length];
-      const texture = createNebulaTexture(`nebula:${i}`, palette);
-      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: texture,
-        transparent: true,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        opacity: rng.range(0.16, 0.3),
-      }));
-      const [x, y, z] = rng.unitVector();
-      sprite.position.set(x, y, z).multiplyScalar(1.30e6);
-      sprite.scale.setScalar(rng.range(3.6e5, 7.5e5));
-      this.group.add(sprite);
-    }
 
     // --- Galaxies ---
     for (let i = 0; i < 4; i++) {
@@ -79,56 +48,13 @@ export class Nebulas {
   }
 
   update() {
-    // Nebulas wash out inside a daylit atmosphere, same as the stars.
+    // They wash out inside a daylit atmosphere, same as the stars.
     const daylight = this.game?.sun?.daylight ?? 0;
     for (const s of this._fadeSprites ?? (this._fadeSprites = this._collectSprites())) {
       s.material.opacity = s.base * (1 - daylight * 0.95);
     }
     this.group.position.copy(this.game.engine.camera.position);
   }
-}
-
-/** Paint an fBm cloud blob with a brighter core and soft alpha edges. */
-function createNebulaTexture(seed, palette) {
-  const size = 192;
-  const noise = new SimplexNoise(seed);
-  const rng = new Rng(seed);
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  const image = ctx.createImageData(size, size);
-
-  const offsetX = rng.range(0, 100);
-  const offsetY = rng.range(0, 100);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const nx = x / size - 0.5;
-      const ny = y / size - 0.5;
-      const radial = Math.max(0, 1 - Math.hypot(nx, ny) * 2.2);
-
-      // Domain-warped fBm for wispy structure.
-      const warp = noise.fbm(nx * 3 + offsetX, ny * 3 + offsetY, 0, 3);
-      let cloud = noise.fbm(
-        nx * 4 + warp * 0.9 + offsetX,
-        ny * 4 + warp * 0.9 + offsetY,
-        7.3,
-        5,
-      );
-      cloud = Math.max(0, cloud * 0.5 + 0.5 - 0.28);
-
-      const intensity = cloud * radial;
-      const core = Math.pow(radial, 3) * cloud * 1.6;
-      const i = (y * size + x) * 4;
-      image.data[i] = Math.min(255, (palette.r * intensity + core * 0.9) * 255);
-      image.data[i + 1] = Math.min(255, (palette.g * intensity + core * 0.8) * 255);
-      image.data[i + 2] = Math.min(255, (palette.b * intensity + core * 0.9) * 255);
-      image.data[i + 3] = Math.min(255, intensity * 340);
-    }
-  }
-  ctx.putImageData(image, 0, 0);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
 }
 
 /** Paint a two-arm spiral galaxy with a warm core. */
