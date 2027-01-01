@@ -16,9 +16,9 @@ const COUNT = 6000;
 const KINDS = {
   snow: { box: 22, count: 1, fall: 1.05, wind: 1.3, wander: 0.5, size: 0.046, color: [0.95, 0.97, 1], alpha: 0.9, glow: 0 },
   ash: { box: 24, count: 0.7, fall: 0.45, wind: 1.1, wander: 0.7, size: 0.042, color: [0.1, 0.14, 0.13], alpha: 0.85, glow: 0 },
-  dust: { box: 20, count: 0.8, fall: 0.12, wind: 7.5, wander: 0.9, size: 0.022, color: [0.86, 0.68, 0.46], alpha: 0.55, glow: 0 },
+  dust: { box: 20, count: 0.8, fall: 0.12, wind: 7.5, wander: 0.9, size: 0.032, color: [0.86, 0.68, 0.46], alpha: 0.8, glow: 0 },
   seeds: { box: 26, count: 0.1, fall: 0.07, wind: 0.5, wander: 0.5, size: 0.02, color: [1, 0.97, 0.86], alpha: 0.75, glow: 0 },
-  fireflies: { box: 40, count: 0.12, fall: 0, wind: 0, wander: 1.5, size: 0.06, color: [0.75, 1, 0.25], alpha: 1, glow: 1 },
+  fireflies: { box: 28, count: 1, fall: 0, wind: 0, wander: 1.5, size: 0.085, color: [0.5, 1, 0.06], alpha: 1, glow: 1 },
 };
 
 const vertex = /* glsl */ `
@@ -44,7 +44,7 @@ const vertex = /* glsl */ `
     if (uKind == 4.0) {
       // Each firefly keeps its own slow beat, low over the grass.
       float beat = sin(uTime * (1.1 + aSeed.x * 0.9) + aSeed.y * 50.0);
-      vAlpha *= smoothstep(0.35, 0.95, beat) * (1.0 - smoothstep(1.3, 2.6, high));
+      vAlpha *= smoothstep(0.35, 0.95, beat) * (1.0 - smoothstep(1.6, 3.4, high));
     }
     vAlpha *= mix(1.0, 0.35 + 0.65 * sin(uTime * 7.0 + aSeed.y * 60.0), vEmber * 0.5);
     vec4 mv = viewMatrix * vec4((modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz + p, 1.0);
@@ -70,7 +70,7 @@ const fragment = /* glsl */ `
     #include <logdepthbuf_fragment>
     float r = length(gl_PointCoord - 0.5) * 2.0;
     float soft = uGlow > 0.5 ? exp(-r * r * 5.0) + smoothstep(0.35, 0.1, r) : smoothstep(1.0, 0.35, r);
-    vec3 color = uGlow > 0.5 ? uColor * 2.6 : uColor * uLight * (1.0 + 1.4 * vToSun);
+    vec3 color = uGlow > 0.5 ? uColor * 1.1 : uColor * uLight * (1.0 + 1.4 * vToSun);
     color = mix(color, vec3(3.6, 1.05, 0.16), vEmber);
     gl_FragColor = vec4(color, soft * vAlpha);
   }

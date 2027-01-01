@@ -205,6 +205,7 @@ export function createSeaMaterial(descriptor, hazeUniforms, zenith) {
     roughness: 0.1,
     metalness: 0,
     transparent: water,
+    forceSinglePass: true, // flat, so front and back never need sorting
     side: water ? THREE.DoubleSide : THREE.FrontSide,
   });
   applyAtmosphericHaze(material, hazeUniforms);
