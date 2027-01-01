@@ -74,6 +74,7 @@ export class Input {
 
     /** Edge-triggered first/third-person toggle while on foot. */
     this.viewQueued = false;
+    this.torchQueued = false;
 
     /**
      * Mouse look on foot. While the pointer is locked to the game, movement
@@ -159,6 +160,7 @@ export class Input {
     // Fleet launch/recall.
     if (e.code === 'KeyG' && !e.repeat) this.fleetQueued = true;
     // Fleet focus-fire: order escorts onto your current target.
+    if (e.code === 'KeyF' && !e.repeat && this.mode === 'foot') this.torchQueued = true;
     if (e.code === 'KeyV' && !e.repeat) {
       if (this.mode === 'foot') this.viewQueued = true;
       else this.fleetFocusQueued = true;
@@ -236,6 +238,13 @@ export class Input {
   releasePointer() {
     this.lockTarget = null;
     this.freePointer();
+  }
+
+  /** Consume the edge-triggered torch switch. */
+  consumeTorch() {
+    const t = this.torchQueued;
+    this.torchQueued = false;
+    return t;
   }
 
   /** Consume the edge-triggered view toggle. */

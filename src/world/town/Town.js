@@ -3,7 +3,6 @@ import { applyAtmosphericHaze } from '../hazeShader.js';
 import { getPlantAssets } from '../forest/PlantAssets.js';
 import { buildBush, buildFern } from '../forest/PlantBuilder.js';
 import { createPlayerShip } from '../../ship/ShipFactory.js';
-import { getGlowTexture } from '../../fx/textures.js';
 import { TownKit, at } from './TownKit.js';
 import * as B from './buildings.js';
 import { townAssets } from './TownAssets.js';
@@ -24,6 +23,9 @@ const TAU = Math.PI * 2;
 const polar = (r, deg) => [Math.cos((deg * Math.PI) / 180) * r, Math.sin((deg * Math.PI) / 180) * r];
 /** Yaw that turns +Z from (x, z) towards the centre. */
 const inward = (x, z) => Math.atan2(-x, -z);
+
+const LAMPLIGHT = new THREE.Color(0.95, 0.64, 0.34);
+const DOORLIGHT = new THREE.Color(0.48, 0.42, 0.34);
 
 /** Directions of town-space x and z at a site, planet-local. */
 export function townAxes(up) {
@@ -116,6 +118,9 @@ export class Town {
     this.links = [];
     /** Places someone stands: { x, z, yaw, pose, role }. */
     this.posts = [];
+    /** For lamps.js: {at, reach, color}. */
+    this.lamps = [];
+    this.night = 0;
     this._props = new Map();
     this._leaves = [];
     this._night = -1;
@@ -171,6 +176,7 @@ export class Town {
     kit.place(x, z, yaw, this.drop(x, z));
     const foot = build(options);
     for (const f of [foot, foot?.also]) if (f) this._solid(x, z, yaw, f);
+    return foot;
   }
 
   _solid(x, z, yaw, { x: dx = 0, z: dz = 0, r, hx, hz, height = 3 }) {
@@ -206,9 +212,13 @@ export class Town {
       const kind = kinds[(i + turn) % 8];
       const [x, z] = polar(kind === 'hab' ? 31 : 30, deg);
       const yaw = inward(x, z);
-      if (kind === 'dome') this._put(kit, (o) => B.dome(kit, rng, o), x, z, yaw, { plant: plant(at(x, this.drop(x, z), z, yaw)) });
-      else if (kind === 'block') this._put(kit, () => B.block(kit, rng), x, z, yaw);
-      else this._put(kit, (o) => B.hab(kit, rng, o), x, z, yaw, { bays: rng.int(3, 4) });
+      let foot;
+      if (kind === 'dome') foot = this._put(kit, (o) => B.dome(kit, rng, o), x, z, yaw, { plant: plant(at(x, this.drop(x, z), z, yaw)) });
+      else if (kind === 'block') foot = this._put(kit, () => B.block(kit, rng), x, z, yaw);
+      else foot = this._put(kit, (o) => B.hab(kit, rng, o), x, z, yaw, { bays: rng.int(3, 4) });
+      // Over the door.
+      const out = (foot.hz ?? foot.r) + (kind === 'dome' ? 2.6 : 0.7);
+      this._light(x + Math.sin(yaw) * out, z + Math.cos(yaw) * out, 2.9, 12, DOORLIGHT);
       // Everyday clutter against the walls.
       if (kind !== 'dome') {
         const side = rng.chance(0.5) ? 1 : -1;
@@ -230,6 +240,7 @@ export class Town {
       const yaw = inward(x, z);
       if (post) {
         this._put(kit, () => B.stall(kit, rng), x, z, yaw);
+        this._light(x, z, 2.5, 9, LAMPLIGHT);
         const [px, pz] = polar(15.1, deg);
         this.posts.push({ x: px, z: pz, yaw, pose: 'stand', role: post });
         for (const k of [-1, 1]) this._prop(rng.pick(['barrel', 'crate', 'case']), ...polar(14.5, deg + k * 12.5), rng.range(0, 6), { scale: 1.1 });
@@ -264,15 +275,14 @@ export class Town {
     this._put(kit, () => B.mast(kit, rng), 0, -49, 0.3);
     for (const z of [-6.5, 6.5]) for (let i = 0; i < 2; i++) this._prop('barrier', 40.5, z + Math.sign(z) * i * 1.9, Math.PI / 2, { scale: 1.1, solid: 0.6 });
 
-    // --- Street lamps, with a pool of light under each ---
-    this._pools = [];
+    // --- Street lamps ---
     for (let i = 0; i < 4; i++) {
       for (const [r, off] of [[20, 9], [33, -6]]) {
         const [x, z] = polar(r, i * 90 + off);
         const [cx, cz] = polar(r, i * 90); // lean out over the road
         const yaw = Math.atan2(cx - x, cz - z);
         this._put(kit, () => B.lamp(kit), x, z, yaw);
-        this._pools.push([x + Math.sin(yaw) * 1.4, z + Math.cos(yaw) * 1.4]);
+        this._light(x + Math.sin(yaw) * 1.35, z + Math.cos(yaw) * 1.35, 4.9, 21, LAMPLIGHT);
       }
     }
 
@@ -320,7 +330,6 @@ export class Town {
     }
     this._buildProps();
     this._buildLeaves(plants, rng);
-    this._buildPools();
     this._parkShip(rng, dock);
   }
 
@@ -416,18 +425,6 @@ export class Town {
     }
   }
 
-  /** Lamplight on the ground: soft additive discs, faded in at dusk. */
-  _buildPools() {
-    const geometry = new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2);
-    this.poolMaterial = new THREE.MeshBasicMaterial({
-      map: getGlowTexture(128, 1.8), color: new THREE.Color(0.6, 0.56, 0.46), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
-    });
-    this.pools = new THREE.InstancedMesh(geometry, this.poolMaterial, this._pools.length);
-    this._pools.forEach(([x, z], i) => this.pools.setMatrixAt(i, at(x, this.drop(x, z) + 0.12, z)));
-    this.pools.computeBoundingSphere();
-    this.group.add(this.pools);
-  }
-
   _parkShip(rng, x) {
     const rig = createPlayerShip(rng.pick(['explorer', 'interceptor', 'nighthawk']));
     const box = new THREE.Box3().setFromObject(rig.group);
@@ -442,18 +439,23 @@ export class Town {
     this._solid(x, 0, 0, { r: Math.min(5, (Math.min(size.x, size.z) * k) / 2), height: size.y * k });
   }
 
+  /** A lamp for lamps.js: town metres, height above ground, reach. */
+  _light(x, z, height, reach, color) {
+    const at = this.point(x, z);
+    this.lamps.push({ at: at.addScaledVector(this.up, height), reach, color });
+  }
+
   /** @param {number} night 0 in daylight … 1 after dark */
   update(dt, night, elapsed) {
     const m = this.materials;
     m.beacon.emissiveIntensity = (elapsed % 2 < 0.25 ? 9 : 0.3) * (0.4 + night * 0.6);
     if (Math.abs(night - this._night) < 0.01) return;
-    this._night = night;
-    m.litGlass.emissiveIntensity = 0.12 + night * 0.75;
-    m.glow.emissiveIntensity = 0.35 + night * 1.7;
-    m.growLight.emissiveIntensity = 0.8 + night * 1.2;
-    m.sign.emissiveIntensity = night * 0.55;
-    this.poolMaterial.opacity = night * 0.34;
-    this.pools.visible = night > 0.02;
+    this._night = this.night = night;
+    // The eye opens up in the dark, so lamps need far less than by day.
+    m.litGlass.emissiveIntensity = 0.12 + night * 0.16;
+    m.glow.emissiveIntensity = 0.35 + night * 0.9;
+    m.growLight.emissiveIntensity = 0.8;
+    m.sign.emissiveIntensity = night * 0.16;
   }
 
   dispose() {

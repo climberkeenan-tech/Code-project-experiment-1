@@ -39,6 +39,7 @@ const VERT = /* glsl */ `
     gl_Position = projectionMatrix * mvPosition;
     gl_PointSize = aSize * uPixelRatio * tw;
     #include <logdepthbuf_vertex>
+    gl_Position.z = 0.0; // never clipped by the far plane (see DeepSky.js)
   }
 `;
 

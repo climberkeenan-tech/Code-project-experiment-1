@@ -13,6 +13,7 @@ const REDDEN = 1.1; // how fast air dims direct sunlight, × scatter
 const DUST = 0.16;
 const AIR_SCALE = 0.30; // e-folding heights, in thicknesses
 const DUST_SCALE = 0.09;
+const NIGHT = [0.0042, 0.0078, 0.0175]; // glow of the sky after dark
 const LIGHT = 0.62; // radiance of fully lit, optically thick air
 
 export const SKY_GLSL = /* glsl */ `
@@ -55,7 +56,8 @@ export const SKY_GLSL = /* glsl */ `
       lit += through * (1.0 - stepThrough) * (a * phaseAir + m * phaseDust) / total * sun;
       through *= stepThrough;
     }
-    return lit * ${LIGHT.toFixed(3)};
+    // Night air is never quite black: a little blue from moons and stars.
+    return lit * ${LIGHT.toFixed(3)} + (1.0 - through) * vec3(${NIGHT.join(', ')});
   }
 `;
 
@@ -116,5 +118,6 @@ export function skyColor(d, up, rd, sunDir, out) {
       through[k] *= st;
     }
   }
-  return out.setRGB(lit[0] * LIGHT, lit[1] * LIGHT, lit[2] * LIGHT);
+  const sum = (k) => lit[k] * LIGHT + (1 - through[k]) * NIGHT[k];
+  return out.setRGB(sum(0), sum(1), sum(2));
 }

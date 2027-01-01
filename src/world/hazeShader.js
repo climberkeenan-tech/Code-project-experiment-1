@@ -1,3 +1,5 @@
+import { LAMP_PARS, lampUniforms } from './lamps.js';
+
 /**
  * Aerial-perspective haze injection for standard materials.
  *
@@ -35,6 +37,7 @@ export function applyAtmosphericHaze(material, uniforms) {
     shader.uniforms.uHazeSun = uniforms.uHazeSun;
     shader.uniforms.uHazeAway = uniforms.uHazeAway;
     shader.uniforms.uHazeLow = uniforms.uHazeLow;
+    Object.assign(shader.uniforms, lampUniforms);
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -64,11 +67,15 @@ export function applyAtmosphericHaze(material, uniforms) {
         uniform vec3 uPlanetCenter;
         uniform vec3 uSunDirPlanet;
         uniform vec3 uHazeSun, uHazeAway;
-        uniform float uHazeLow;`,
+        uniform float uHazeLow;
+        ${LAMP_PARS}`,
       )
       .replace(
         '#include <dithering_fragment>',
         `{
+          if (uLampCount > 0 || uTorchAt.w > 0.0) {
+            gl_FragColor.rgb += diffuseColor.rgb * lampLight(vHazeWorldPos, inverseTransformDirection(normal, viewMatrix));
+          }
           // Only the part of the way that runs through air counts: without the
           // limit, far planets drown in their own haze.
           float hazeDist = min(distance(vHazeWorldPos, cameraPosition), 12000.0);

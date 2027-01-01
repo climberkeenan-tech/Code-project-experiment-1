@@ -21,6 +21,7 @@ import { Explosions } from './fx/Explosions.js';
 import { ChaseCamera } from './camera/ChaseCamera.js';
 import { Sun } from './environment/Sun.js';
 import { Starfield } from './environment/Starfield.js';
+import { Lamps } from './world/lamps.js';
 import { DeepSky } from './environment/DeepSky.js';
 import { Galaxies } from './environment/Galaxies.js';
 import { createShipEnvironment, createSpaceEnvironment } from './environment/SpaceEnvMap.js';
@@ -161,6 +162,7 @@ game.addSystem('camera', chaseCamera);
 // Forests, grass and rocks around the camera.
 game.vegetation = game.addSystem('vegetation', new Vegetation(game));
 
+game.addSystem('lamps', new Lamps(game));
 game.addSystem('starfield', new Starfield(game));
 game.addSystem('deepSky', new DeepSky(game));
 game.addSystem('galaxies', new Galaxies(game));

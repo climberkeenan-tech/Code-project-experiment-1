@@ -98,6 +98,9 @@ const SKY_VERT = /* glsl */ `
     vDir = position;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     #include <logdepthbuf_vertex>
+    // This far out, rounding would clip whole triangles at the far plane. The
+    // real depth is written per pixel, so any z inside the view will do.
+    gl_Position.z = 0.0;
   }
 `;
 

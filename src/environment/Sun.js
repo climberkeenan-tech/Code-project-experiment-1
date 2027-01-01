@@ -13,6 +13,9 @@ import { SUN_POSITION, SUN_RADIUS } from '../world/constants.js';
  *  - an HDR emissive disc at the sun's world position (blooms hard)
  *  - additive glow sprites for corona falloff
  */
+/** Against the sun's own intensity. */
+const MOONLIGHT = new THREE.Color(0.030, 0.044, 0.078);
+
 export class Sun {
   /** @param {import('../core/Game.js').Game} game */
   constructor(game) {
@@ -145,7 +148,8 @@ export class Sun {
       this._sunDir.applyAxisAngle(nearPlanet.up, nearPlanet.spinAngle);
     }
 
-    this._aimShadows(player);
+
+    let moonlit = 0;
 
     // Near a planet the air decides the light: it warms and dims a low sun and
     // turns the sky itself into a light source. Both fade out with altitude,
@@ -170,6 +174,9 @@ export class Sun {
       film.auto = low;
       // Under a black sky the meter reads far too dark; don't chase it.
       film.most = d.hasAtmosphere ? 3.8 : 0.8;
+      const settled = THREE.MathUtils.clamp((1.15 - ctx.altitude / shell - 1) * 10, 0, 1);
+      moonlit = d.hasAtmosphere ? settled * THREE.MathUtils.smoothstep(-elevation, 0.11, 0.24) : 0;
+      if (moonlit > 0) this._sunDir.copy(nearPlanet.sunDir).addScaledVector(up, -2 * elevation).negate();
       // After sunset the ground itself is in the way of the sun.
       const risen = THREE.MathUtils.smoothstep(elevation, -0.1, 0.03);
       this.light.color.lerp(this._tint.copy(this._spaceLight).multiplyScalar(risen), low);
@@ -195,6 +202,10 @@ export class Sun {
         air.uMistSky.value.copy(day.horizon).multiplyScalar(0.7);
       }
     }
+    // After dark the sun's lamp stands in for the moon, across the sky from
+    // where the sun went down. It changes places while it is out.
+    if (moonlit > 0) this.light.color.copy(MOONLIGHT).multiplyScalar(moonlit);
+    this._aimShadows(player);
     this._placeDisc(nearPlanet, nearestPos, film.auto);
     /** 0 = deep space/night … 1 = full daylight; the stars and DeepSky fade on it. */
     this.daylight = ambience;

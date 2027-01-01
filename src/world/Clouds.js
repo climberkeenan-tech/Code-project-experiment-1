@@ -135,7 +135,7 @@ const FRAG = /* glsl */ `
     float day = smoothstep(-0.16, 0.22, sunUp);
     vec3 sunlight = mix(vec3(1.0, 0.46, 0.2), vec3(1.0, 0.97, 0.92), smoothstep(-0.05, 0.38, sunUp));
     vec3 skylight = vec3(0.24, 0.31, 0.42);
-    vec3 color = uColor * day * (sunlight * (shade + glow) + skylight * (1.0 - 0.5 * body)) + uColor * 0.012;
+    vec3 color = uColor * day * (sunlight * (shade + glow) + skylight * (1.0 - 0.5 * body)) + uColor * vec3(0.006, 0.0095, 0.019) * (1.3 - 0.6 * body);
 
     // Fade at the silhouette so the shell edge doesn't draw a hard ring.
     float rim = abs(dot(viewDir, vWorldNormal));
