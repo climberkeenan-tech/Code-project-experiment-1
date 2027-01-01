@@ -159,6 +159,7 @@ export class OnFootController {
       this._emitPrompt('');
     }
 
+    if (!this._active) return; // just boarded
     if (game.input.consumeView()) this.firstPerson = !this.firstPerson;
     this._updateCamera(dt);
     this._updateBody(dt);
@@ -369,8 +370,8 @@ export class OnFootController {
       if (this._move.lengthSq() > 1) this._move.normalize();
       a.velocity.lerp(this._move.multiplyScalar(SWIM_SPEED * (w.sprint ? 1.5 : 1)), damp(3, dt));
       a.position.addScaledVector(a.velocity, dt);
-      // Buoyancy: slow sink at rest, jump-key kicks toward the surface.
-      a.vVel += (-0.5 - a.vVel) * Math.min(1, dt * 2.2);
+      // Buoyancy: the suit's air drifts you up; the jump key kicks for it.
+      a.vVel += (0.45 - a.vVel) * Math.min(1, dt * 3.5);
       if (w.jump) a.vVel = 3;
       a.position.addScaledVector(a.up, a.vVel * dt);
       // Can't swim above the surface.
