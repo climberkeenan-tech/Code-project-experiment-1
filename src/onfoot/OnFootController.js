@@ -241,13 +241,8 @@ export class OnFootController {
     a.grounded = true;
 
     this.planet = planet;
-    // Adopt the flight-time vegetation patch when we land inside one (no
-    // double forests, no pop); otherwise build fresh around the landing site.
-    // Adopted patches are flight-grade (trees only) — upgrade to the full
-    // on-foot forest (LOD0 ring, undergrowth, hero) at the landing spot.
-    const adopted = game.approach?.adopt?.() ?? null;
-    this.scatter = adopted || new SurfaceScatter(game, planet, a.position);
-    if (adopted) adopted.setFullDetail(a.position);
+    // Keep the ore and wildlife that were already under the ship.
+    this.scatter = game.approach?.adopt?.() ?? new SurfaceScatter(game, planet, a.position);
 
     this._active = true;
     game.mode = 'onfoot';
@@ -352,9 +347,9 @@ export class OnFootController {
     }
 
     // Solid props: trees, palms and ore rocks can't be walked through.
-    const colliders = this.scatter?.colliders;
-    if (colliders) {
-      this._local2.copy(a.position).sub(center);
+    this._local2.copy(a.position).sub(center);
+    for (const colliders of [this.scatter?.colliders, this.game.vegetation?.colliders]) {
+      if (!colliders) continue;
       for (const c of colliders) {
         if (c.dead) continue;
         this._push.copy(this._local2).sub(c.local);

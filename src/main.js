@@ -27,7 +27,7 @@ import { Universe } from './world/Universe.js';
 import { generateUniverse } from './world/UniverseGenerator.js';
 import { OnFootController } from './onfoot/OnFootController.js';
 import { loadTerrainTextures } from './world/terrain/TerrainTextures.js';
-import { getForestAssets } from './world/forest/ForestAssets.js';
+import { Vegetation } from './world/forest/Vegetation.js';
 import { WarpSystem } from './warp/WarpSystem.js';
 import { LandingSystem } from './ship/LandingSystem.js';
 import { ApproachScatter } from './world/ApproachScatter.js';
@@ -90,11 +90,11 @@ game.addSystem('warp', new WarpSystem(game));
 // --- Auto-landing: L guides the ship down to a soft touchdown ---
 game.addSystem('landing', new LandingSystem(game));
 
-// --- Low-altitude vegetation: forests appear under the ship in flight ---
+// --- Ore rocks and wildlife under a low-flying ship ---
 game.addSystem('approach', new ApproachScatter(game));
 
 // --- Civilizations: settlements on three chosen worlds ---
-game.addSystem('settlements', new Settlements(game));
+game.settlements = game.addSystem('settlements', new Settlements(game));
 
 // --- Exploration: discoverable sites + persistence ---
 const poi = new POISystem(game);
@@ -156,6 +156,9 @@ game.addSystem('sun', sun);
 const chaseCamera = new ChaseCamera(game);
 game.addSystem('camera', chaseCamera);
 
+// Forests, grass and rocks around the camera.
+game.vegetation = game.addSystem('vegetation', new Vegetation(game));
+
 game.addSystem('starfield', new Starfield(game));
 game.addSystem('nebulas', new Nebulas(game));
 
@@ -196,9 +199,8 @@ onModelLoaded((id) => {
   enemies.refreshModels();
 });
 
-// Photoreal forest scans stream in the background (not start-gated like the
-// ship hulls — the first landing joins this load if it's still in flight).
-getForestAssets().load();
+// Ground scans stream in the background; planets show their plain colours
+// until they land.
 loadTerrainTextures(game.engine.renderer, { mobile: game.engine.isMobile });
 
 game.start();

@@ -113,7 +113,7 @@ await page.evaluate(() => {
       g.origin.update(g.player.position);
       this.planet = planet;
       this.dir = best;
-      await (await import('/src/world/forest/ForestAssets.js')).getForestAssets().load();
+      await (await import('/src/world/forest/PlantAssets.js')).getPlantAssets().load();
       const { loadTerrainTextures } = await import('/src/world/terrain/TerrainTextures.js');
       const layers = await loadTerrainTextures(g.engine.renderer);
       console.log(`[shots] ${kind} on ${planet.descriptor.name} h01=${(h / planet.descriptor.relief).toFixed(2)} score=${bestScore.toFixed(2)} groundLayers=${layers}`);
@@ -143,11 +143,24 @@ await page.evaluate(() => {
       for (const e of [...g.enemies.enemies]) g.enemies.remove(e);
       g.player.velocity.set(0, 0, 0);
       g.onfoot._disembark(this.planet);
-      // Stand well clear of the parked hull.
+      // Stand clear of the parked hull, in the spot with the most open space.
       const a = g.onfoot.avatar;
       const t = new V(0, 1, 0).cross(this.dir).normalize();
-      a.position.addScaledVector(t, 26);
-      this.step(4);
+      const home = a.position.clone();
+      a.position.addScaledVector(t, 30);
+      this.step(1);
+      this.settle();
+      const centre = this.planet.group.position;
+      let best = null;
+      let room = -1;
+      for (let i = 0; i < 90; i++) {
+        const p = home.clone().addScaledVector(t.clone().applyAxisAngle(this.dir, (i % 15 - 7) * 0.09), 22 + Math.floor(i / 15) * 4);
+        p.addScaledVector(p.clone().sub(centre).normalize(), -this.planet.getAltitude(p) + 0.05);
+        const clear = Math.min(9, ...g.vegetation.colliders.map((c) => p.distanceTo(c.local.clone().add(centre)) - c.r));
+        if (clear > room) { room = clear; best = p; }
+      }
+      a.position.copy(best);
+      this.step(2);
     },
 
     look(pitchDeg, yawDeg, eye) {
@@ -164,8 +177,10 @@ await page.evaluate(() => {
       const terrain = this.planet.terrain;
       const budget = terrain.buildBudgetMs;
       terrain.buildBudgetMs = 1e9;
-      this.step(16);
+      g.vegetation.buildBudgetMs = 1e9;
+      this.step(12);
       terrain.buildBudgetMs = budget;
+      g.vegetation.buildBudgetMs = undefined;
     },
 
     capture() {

@@ -2,16 +2,9 @@ import * as THREE from 'three';
 import { SurfaceScatter } from '../onfoot/SurfaceScatter.js';
 
 /**
- * Low-altitude surface dressing (playtest: "trees are not visible from
- * space / while flying"). When the ship flies below the vegetation ceiling
- * over a planet, a SurfaceScatter (trees, grass, ore rocks) is built at the
- * point under the ship and rebuilt as the ship moves on, so descents and
- * low passes fly over living terrain instead of bare ground.
- *
- * The on-foot controller adopts the current patch when the player disembarks
- * inside it (no double forests, no pop), and this system rebuilds naturally
- * after boarding. Patches are parented to the planet group, so floating-origin
- * shifts are inherited.
+ * Ore rocks and wildlife under the ship. Below the ceiling a SurfaceScatter is
+ * built at the point beneath the ship and rebuilt as the ship moves on; the
+ * on-foot controller takes over the current one when the player steps out.
  */
 
 const CEILING = 1500; // build below this altitude
@@ -57,13 +50,13 @@ export class ApproachScatter {
     this._point.addScaledVector(this._dir, -alt);
 
     if (!this.scatter) {
-      this.scatter = new SurfaceScatter(game, planet, this._point, 'flight');
+      this.scatter = new SurfaceScatter(game, planet, this._point);
       this.planet = planet;
       this._center.copy(this._point);
     } else if (this._point.distanceTo(this._center) > REBUILD_DIST) {
       // Moved on: rebuild the patch under the new position.
       this.scatter.dispose();
-      this.scatter = new SurfaceScatter(game, planet, this._point, 'flight');
+      this.scatter = new SurfaceScatter(game, planet, this._point);
       this._center.copy(this._point);
     }
   }

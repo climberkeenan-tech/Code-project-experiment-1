@@ -164,16 +164,19 @@ export class Sun {
     // sky itself is a strong light source. Fades with altitude and across
     // the terminator, so space and night keep the dim starlight fill.
     let ambience = 0;
+    // Skylight comes from the local sky, wherever on the planet that is.
+    this.fill.position.set(0, 1, 0);
     const ctx = this.game.universe?.playerContext;
     if (nearPlanet?.descriptor.hasAtmosphere && ctx) {
       const inAtmo = Math.max(0, 1 - ctx.altitude / (nearPlanet.descriptor.atmosphereHeight * 1.2));
       this._upTmp.copy(player.position).sub(nearPlanet.group.position).normalize();
+      this.fill.position.copy(this._upTmp);
       const day = Math.max(0, Math.min(1, this._upTmp.dot(nearPlanet.sunDir) * 1.5 + 0.35));
       ambience = Math.min(1, inAtmo) * day;
     }
     this.fill.color.copy(this._spaceSky).lerp(this._daySky, ambience);
     this.fill.groundColor.copy(this._spaceGround).lerp(this._dayGround, ambience);
-    this.fill.intensity = 0.55 + ambience * 0.85;
+    this.fill.intensity = 0.55 + ambience * 2.1;
     /** 0 = deep space/night … 1 = full daylight; Starfield/Nebulas fade on it. */
     this.daylight = ambience;
   }

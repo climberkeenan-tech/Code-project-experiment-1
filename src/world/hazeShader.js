@@ -37,7 +37,14 @@ export function applyAtmosphericHaze(material, uniforms) {
       .replace(
         '#include <worldpos_vertex>',
         `#include <worldpos_vertex>
-        vHazeWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+        {
+          // Instanced plants must haze at their own position, not the mesh's.
+          vec4 hazePos = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            hazePos = instanceMatrix * hazePos;
+          #endif
+          vHazeWorldPos = (modelMatrix * hazePos).xyz;
+        }`,
       );
 
     shader.fragmentShader = shader.fragmentShader

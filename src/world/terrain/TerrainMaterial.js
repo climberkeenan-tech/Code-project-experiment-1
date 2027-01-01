@@ -36,18 +36,20 @@ const PARS = /* glsl */ `
   varying vec4 vBiome;
   varying vec3 vTerrainWorld;
 
-  float tHash(vec3 p) {
-    p = fract(p * 0.3183099 + 0.1);
-    p *= 17.0;
-    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+  // Integer hash, so groundMix.js can reproduce it exactly on the CPU.
+  float tHash(ivec3 p) {
+    uint h = uint(p.x) * 374761393u + uint(p.y) * 668265263u + uint(p.z) * 1440662683u;
+    h = (h ^ (h >> 13u)) * 1274126177u;
+    return float((h ^ (h >> 16u)) & 0xffffu) / 65535.0;
   }
   float tNoise(vec3 x) {
-    vec3 i = floor(x), f = fract(x);
+    ivec3 i = ivec3(floor(x));
+    vec3 f = fract(x);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(mix(tHash(i), tHash(i + vec3(1,0,0)), f.x),
-                   mix(tHash(i + vec3(0,1,0)), tHash(i + vec3(1,1,0)), f.x), f.y),
-               mix(mix(tHash(i + vec3(0,0,1)), tHash(i + vec3(1,0,1)), f.x),
-                   mix(tHash(i + vec3(0,1,1)), tHash(i + vec3(1,1,1)), f.x), f.y), f.z);
+    return mix(mix(mix(tHash(i), tHash(i + ivec3(1,0,0)), f.x),
+                   mix(tHash(i + ivec3(0,1,0)), tHash(i + ivec3(1,1,0)), f.x), f.y),
+               mix(mix(tHash(i + ivec3(0,0,1)), tHash(i + ivec3(1,0,1)), f.x),
+                   mix(tHash(i + ivec3(0,1,1)), tHash(i + ivec3(1,1,1)), f.x), f.y), f.z);
   }
 
   struct TerrainSample { vec4 albedo; vec3 bump; float rough; float ao; };
@@ -92,7 +94,7 @@ const SPLAT = /* glsl */ `
   float tN3 = tNoise(tLocal * 0.0083 + 7.0);
   float tPatch = tN1 * 0.45 + tN2 * 0.55;
 
-  // --- Layer weights ---
+  // --- Layer weights (groundMix.js mirrors these; change both) ---
   float slope = 1.0 - clamp(dot(tGeoN, tUp), 0.0, 1.0);
   float slopeN = slope + (tPatch - 0.5) * 0.10;
   float wRock = smoothstep(0.17, 0.32, slopeN);
