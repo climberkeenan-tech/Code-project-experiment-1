@@ -190,7 +190,8 @@ await page.evaluate(() => {
         g.engine.camera.updateMatrixWorld();
       }
       const t0 = performance.now();
-      g.engine.render ? g.engine.render() : g.engine.composer.render();
+      g.engine.filmPass.resetExposure();
+      g.engine.composer.render();
       const gl = g.engine.renderer.getContext();
       gl.finish();
       const info = g.engine.renderer.info.render;

@@ -5,6 +5,7 @@ import { createTerrainMaterial } from './terrain/TerrainMaterial.js';
 import { Atmosphere } from './Atmosphere.js';
 import { Clouds } from './Clouds.js';
 import { applyAtmosphericHaze } from './hazeShader.js';
+import { skyColor, sunThrough } from './skyModel.js';
 import { clamp } from '../core/math/noise.js';
 
 /**
@@ -59,6 +60,9 @@ export class Planet {
       uHazeDensity: { value: 0 },
       uPlanetCenter: { value: this.group.position },
       uSunDirPlanet: { value: this.sunDir },
+      uHazeSun: { value: new THREE.Color() },
+      uHazeAway: { value: new THREE.Color() },
+      uHazeLow: { value: 0 },
     };
 
     // --- Terrain ---
@@ -133,6 +137,10 @@ export class Planet {
 
     this._local = new THREE.Vector3();
     this._dir = new THREE.Vector3();
+    this._flat = new THREE.Vector3();
+    this._ray = new THREE.Vector3();
+    /** Daylight where the camera is, kept up to date below ~1.5 atmospheres. */
+    this.daylight = { elevation: 1, sun: new THREE.Color(1, 1, 1), zenith: new THREE.Color(), horizon: new THREE.Color() };
   }
 
   /** Outer radius including atmosphere (or relief for airless worlds). */
@@ -218,10 +226,31 @@ export class Planet {
     // space.
     if (this.descriptor.hasAtmosphere) {
       const altitude = Math.max(0, this._local.length() - this.radius);
-      const H = this.descriptor.atmosphereHeight * 0.85;
-      const density = 1.5e-4 * this.descriptor.hazeDensity * Math.exp(-altitude / H);
+      const H = this.descriptor.atmosphereHeight;
+      // A little extra right at the surface gives these small worlds depth.
+      const density = this.descriptor.hazeDensity
+        * (1.5e-4 * Math.exp(-altitude / (H * 0.85)) + 4e-4 * Math.exp(-altitude / 150));
       this.hazeUniforms.uHazeDensity.value = Math.max(density, 2e-6);
+      const low = THREE.MathUtils.clamp(1.6 - altitude / H, 0, 1);
+      this.hazeUniforms.uHazeLow.value = low;
+      if (low > 0) this._updateDaylight();
     }
+  }
+
+  /** Sky colours at the viewer, for haze, mist and skylight. */
+  _updateDaylight() {
+    const d = this.descriptor;
+    const up = this._dir.copy(this._local).normalize();
+    const day = this.daylight;
+    const flat = this._flat.copy(this.sunDir).addScaledVector(up, -this.sunDir.dot(up));
+    if (flat.lengthSq() < 1e-4) flat.set(up.y, up.z, up.x).cross(up);
+    flat.normalize();
+    day.elevation = this.sunDir.dot(up);
+    sunThrough(d.scatterColor, 1, day.elevation, day.sun);
+    skyColor(d, up, up, this.sunDir, day.zenith);
+    skyColor(d, up, this._ray.copy(flat).addScaledVector(up, 0.06).normalize(), this.sunDir, this.hazeUniforms.uHazeSun.value);
+    skyColor(d, up, this._ray.copy(flat).negate().addScaledVector(up, 0.06).normalize(), this.sunDir, this.hazeUniforms.uHazeAway.value);
+    day.horizon.copy(this.hazeUniforms.uHazeSun.value).lerp(this.hazeUniforms.uHazeAway.value, 0.6);
   }
 
   /** Atmospheric density (0..1) at a world position, for flight physics. */

@@ -1,19 +1,14 @@
 import * as THREE from 'three';
+import { SKY_GLSL } from './skyModel.js';
 
 /**
- * Atmospheric scattering shell.
+ * The sky: a back-side sphere at the top of the atmosphere, shaded with the
+ * scattering model in skyModel.js. From orbit it is the glowing limb, from
+ * the ground the whole dome: deep overhead, pale at the horizon, bright
+ * around the sun and red when it sets. It adds light and never hides stars.
  *
- * A back-side sphere at the top of the atmosphere, raymarched in the
- * fragment shader with a compact single-scattering model (8 samples,
- * per-channel extinction). It produces, from one shader:
- *  - the thin blue limb seen from orbit
- *  - a full sky dome once the camera descends into the shell
- *  - orange/red terminator light at sunrise/sunset angles
- *  - additive glow that never occludes stars completely
- *
- * Terrain "aerial perspective" (haze over distant ground) is handled
- * separately in the terrain material — see hazeShader.js — because the
- * shell only shades pixels where sky is actually visible.
+ * Haze over distant ground is done in the ground's own material (see
+ * hazeShader.js), because the shell only colours pixels where sky shows.
  */
 
 const VERT = /* glsl */ `
@@ -36,8 +31,8 @@ const FRAG = /* glsl */ `
   uniform float uAtmoRadius;
   uniform vec3 uSunDir;        // direction FROM planet TOWARD the sun
   uniform vec3 uScatter;       // per-channel scattering coefficients
-  uniform float uIntensity;
   varying vec3 vWorldPos;
+  ${SKY_GLSL}
 
   // Ray-sphere intersection; returns (tNear, tFar) or (-1, -1) on miss.
   vec2 raySphere(vec3 ro, vec3 rd, vec3 center, float radius) {
@@ -67,43 +62,10 @@ const FRAG = /* glsl */ `
     if (tFar <= tNear) discard;
 
     float thickness = uAtmoRadius - uPlanetRadius;
-    float scaleH = thickness * 0.30; // density e-folding height
-
-    const int STEPS = 8;
-    float stepLen = (tFar - tNear) / float(STEPS);
-    vec3 p = ro + rd * (tNear + stepLen * 0.5);
-
-    vec3 inscatter = vec3(0.0);
-    float viewDepth = 0.0;
-
-    for (int i = 0; i < STEPS; i++) {
-      float h = length(p - uPlanetCenter) - uPlanetRadius;
-      float density = exp(-max(h, 0.0) / scaleH);
-      float segment = density * stepLen / thickness;
-      viewDepth += segment;
-
-      vec3 up = normalize(p - uPlanetCenter);
-      float sunHeight = dot(up, uSunDir);
-      // Twilight band: light dies smoothly past the terminator.
-      float sunVis = smoothstep(-0.30, 0.12, sunHeight);
-      // Approximate optical depth toward the sun: long path at grazing
-      // angles → per-channel extinction → red sunsets for free.
-      float sunPath = density * (1.15 - sunHeight) * 2.2;
-      vec3 sunAtten = exp(-uScatter * sunPath * 3.0);
-
-      inscatter += sunVis * sunAtten * segment;
-      p += rd * stepLen;
-    }
-
-    // Rayleigh-ish phase: slightly brighter looking toward/away from sun.
-    float cosTheta = dot(rd, uSunDir);
-    float phase = 0.72 + 0.35 * cosTheta * cosTheta;
-
-    // View-path extinction keeps the far limb from over-saturating.
-    vec3 viewAtten = exp(-uScatter * viewDepth * 1.4);
-
-    vec3 color = uScatter * inscatter * phase * viewAtten * uIntensity * 3.2;
-    gl_FragColor = vec4(color, 1.0);
+    vec3 color = skyRadiance(ro, rd, tNear, tFar, uPlanetCenter, uPlanetRadius, thickness, uSunDir, uScatter);
+    // Seen from outside, the limb is a thin bright line; give it its glow.
+    float outside = smoothstep(0.6, 2.5, (length(ro - uPlanetCenter) - uPlanetRadius) / thickness);
+    gl_FragColor = vec4(color * (1.0 + 1.1 * outside), 1.0);
   }
 `;
 
@@ -125,7 +87,6 @@ export class Atmosphere {
         uAtmoRadius: { value: atmoRadius },
         uSunDir: { value: sunDirUniformTarget },
         uScatter: { value: descriptor.scatterColor },
-        uIntensity: { value: 0.75 },
       },
       side: THREE.BackSide,
       transparent: true,

@@ -1,0 +1,114 @@
+import * as THREE from 'three';
+
+/**
+ * One model of daylight, shared by everything that needs to agree on it: the
+ * sky dome (GLSL), and the haze, fog, sunlight and skylight colours (JS).
+ *
+ * Single scattering with two ingredients. Air (`scatter`, per channel) gives
+ * the sky its colour and reddens a low sun; dust is colourless and glows
+ * around the sun. Lengths are in units of the atmosphere's thickness.
+ */
+const AIR = 1.15; // extinction of air at sea level, per thickness, × scatter
+const DUST = 0.16;
+const AIR_SCALE = 0.30; // e-folding heights, in thicknesses
+const DUST_SCALE = 0.09;
+const LIGHT = 0.62; // radiance of fully lit, optically thick air
+
+export const SKY_GLSL = /* glsl */ `
+  // Sunlight left after crossing the air above density d at sun height mu.
+  vec3 sunThrough(vec3 scatter, float d, float mu) {
+    float path = d * ${AIR_SCALE.toFixed(3)} / (max(mu, 0.0) + 0.075);
+    return exp(-(scatter * ${AIR.toFixed(3)} + 0.02) * path) * smoothstep(-0.2, 0.08, mu);
+  }
+  vec3 skyRadiance(vec3 ro, vec3 rd, float tNear, float tFar, vec3 center, float radius,
+                   float thickness, vec3 sunDir, vec3 scatter) {
+    const int STEPS = 14;
+    vec3 lit = vec3(0.0);
+    vec3 through = vec3(1.0);
+    float c = dot(rd, sunDir);
+    float phaseAir = 0.75 * (1.0 + c * c);
+    float phaseDust = 0.4224 / pow(1.5776 - 1.52 * c, 1.5);
+    float before = 0.0;
+    for (int i = 0; i < STEPS; i++) {
+      // Short steps near the viewer, where the air is densest.
+      float after = pow(float(i + 1) / float(STEPS), 1.7);
+      float t = tNear + (tFar - tNear) * mix(before, after, 0.5);
+      float len = (tFar - tNear) * (after - before) / thickness;
+      before = after;
+      vec3 p = ro + rd * t - center;
+      float r = length(p);
+      float h = max(r - radius, 0.0) / thickness;
+      float air = exp(-h / ${AIR_SCALE.toFixed(3)});
+      float dust = exp(-h / ${DUST_SCALE.toFixed(3)});
+      vec3 a = scatter * ${AIR.toFixed(3)} * air;
+      float m = ${DUST.toFixed(3)} * dust;
+      vec3 total = a + m + 1e-5;
+      vec3 stepThrough = exp(-total * len);
+      vec3 sun = sunThrough(scatter, air, dot(p / r, sunDir));
+      lit += through * (1.0 - stepThrough) * (a * phaseAir + m * phaseDust) / total * sun;
+      through *= stepThrough;
+    }
+    return lit * ${LIGHT.toFixed(3)};
+  }
+`;
+
+const _p = new THREE.Vector3();
+
+/** JS twin of `sunThrough`. */
+export function sunThrough(scatter, density, mu, out) {
+  const path = (density * AIR_SCALE) / (Math.max(mu, 0) + 0.075);
+  const x = Math.min(1, Math.max(0, (mu + 0.2) / 0.28));
+  const visible = x * x * (3 - 2 * x);
+  return out.setRGB(
+    Math.exp(-(scatter.x * AIR + 0.02) * path) * visible,
+    Math.exp(-(scatter.y * AIR + 0.02) * path) * visible,
+    Math.exp(-(scatter.z * AIR + 0.02) * path) * visible,
+  );
+}
+
+const _sun = new THREE.Color();
+
+/**
+ * Sky colour seen from just above sea level, looking along `rd`.
+ * @param {import('./PlanetDescriptor.js').PlanetDescriptor} d
+ * @param {THREE.Vector3} up local zenith
+ * @param {THREE.Vector3} rd unit view direction (not below the horizon)
+ * @param {THREE.Vector3} sunDir planet→sun
+ * @param {THREE.Color} out
+ */
+export function skyColor(d, up, rd, sunDir, out) {
+  const H = d.atmosphereHeight;
+  const R = d.radius;
+  const b = R * up.dot(rd);
+  const far = -b + Math.sqrt(b * b + (R + H) ** 2 - R * R);
+  const c = rd.dot(sunDir);
+  const phaseAir = 0.75 * (1 + c * c);
+  const phaseDust = 0.4224 / (1.5776 - 1.52 * c) ** 1.5;
+  const s = d.scatterColor;
+  const scatter = [s.x, s.y, s.z];
+  const lit = [0, 0, 0];
+  const through = [1, 1, 1];
+  const STEPS = 10;
+  let before = 0;
+  for (let i = 0; i < STEPS; i++) {
+    const after = ((i + 1) / STEPS) ** 1.7;
+    const t = far * (before + after) * 0.5;
+    const len = (far * (after - before)) / H;
+    before = after;
+    _p.copy(up).multiplyScalar(R).addScaledVector(rd, t);
+    const r = _p.length();
+    const h = Math.max(0, r - R) / H;
+    const air = Math.exp(-h / AIR_SCALE);
+    const m = DUST * Math.exp(-h / DUST_SCALE);
+    sunThrough(s, air, _p.dot(sunDir) / r, _sun);
+    const sun = [_sun.r, _sun.g, _sun.b];
+    for (let k = 0; k < 3; k++) {
+      const a = scatter[k] * AIR * air;
+      const total = a + m + 1e-5;
+      const st = Math.exp(-total * len);
+      lit[k] += (through[k] * (1 - st) * (a * phaseAir + m * phaseDust) * sun[k]) / total;
+      through[k] *= st;
+    }
+  }
+  return out.setRGB(lit[0] * LIGHT, lit[1] * LIGHT, lit[2] * LIGHT);
+}

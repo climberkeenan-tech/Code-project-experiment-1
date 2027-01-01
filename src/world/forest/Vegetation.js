@@ -616,11 +616,10 @@ export class Vegetation {
       plantUniforms.uWalker.value.set(0, 0, 1e9);
       clear.w = 0;
     }
-    const haze = planet.hazeUniforms;
-    plantHaze.uHazeColor.value.copy(haze.uHazeColor.value);
-    plantHaze.uHazeDensity.value = haze.uHazeDensity.value;
-    plantHaze.uPlanetCenter.value.copy(haze.uPlanetCenter.value);
-    plantHaze.uSunDirPlanet.value.copy(haze.uSunDirPlanet.value);
+    for (const [name, { value }] of Object.entries(planet.hazeUniforms)) {
+      if (value.isColor || value.isVector3) plantHaze[name].value.copy(value);
+      else plantHaze[name].value = value;
+    }
     this.active.update(viewer, altitude, this.buildBudgetMs ?? (game.engine.isMobile ? 2.5 : 4));
   }
 }

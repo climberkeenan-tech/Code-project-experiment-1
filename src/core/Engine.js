@@ -1,56 +1,23 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-
-/**
- * Subtle photographic grade applied after tone mapping (LDR sRGB space):
- * a touch of saturation and a gentle smoothstep S-curve. Without it the
- * ACES output reads slightly pastel/washed — "game", not "photo".
- */
-const ColorGradeShader = {
-  uniforms: {
-    tDiffuse: { value: null },
-    uSaturation: { value: 1.14 },
-    uCurve: { value: 0.22 },
-  },
-  vertexShader: /* glsl */ `
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-  fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse;
-    uniform float uSaturation;
-    uniform float uCurve;
-    varying vec2 vUv;
-    void main() {
-      vec4 c = texture2D(tDiffuse, vUv);
-      float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-      vec3 x = clamp(mix(vec3(l), c.rgb, uSaturation), 0.0, 1.0);
-      vec3 curved = x * x * (3.0 - 2.0 * x);
-      gl_FragColor = vec4(mix(x, curved, uCurve), c.a);
-    }
-  `,
-};
+import { ScenePass } from './post/ScenePass.js';
+import { FilmPass } from './post/FilmPass.js';
 
 /**
  * Rendering engine and frame loop.
  *
  * Owns the WebGL renderer, scene, camera and the HDR post-processing chain
- * (linear half-float render → bloom → tone map + sRGB output).
+ * (linear half-float render → contact shading and mist → bloom → film).
  *
  * Key renderer choices for this game:
  *  - `logarithmicDepthBuffer`: the camera sees from 0.1 units (cockpit) to
  *    ~2,000,000 units (distant planets). A classic depth buffer would
  *    z-fight catastrophically across that range.
- *  - Half-float composer target with MSAA: gives HDR headroom for bloom and
- *    antialiasing without a separate FXAA pass.
- *  - ACES tone mapping in the OutputPass for filmic highlight rolloff.
+ *  - The scene is drawn multisampled in half float (ScenePass); the passes
+ *    after it work on single-sample targets, which is far cheaper.
+ *  - FilmPass owns exposure and ACES tone mapping, so the renderer's own are
+ *    unused.
  */
 export class Engine {
   /** @param {HTMLCanvasElement} canvas */
@@ -66,8 +33,6 @@ export class Engine {
       powerPreference: 'high-performance',
       stencil: false,
     });
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.1;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -80,24 +45,23 @@ export class Engine {
     );
 
     // --- Post-processing chain ---
-    const target = new THREE.WebGLRenderTarget(1, 1, {
-      type: THREE.HalfFloatType,
-      samples: this.isMobile ? 2 : 4,
+    this.composer = new EffectComposer(
+      this.renderer,
+      new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }),
+    );
+    this.scenePass = new ScenePass(this.scene, this.camera, {
+      samples: this.isMobile ? 2 : 4, effects: !this.isMobile,
     });
-    this.composer = new EffectComposer(this.renderer, target);
-    this.renderPass = new RenderPass(this.scene, this.camera);
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(512, 512),
       0.65, // strength
       0.5, // radius
       0.85, // threshold — only genuinely bright pixels bloom
     );
-    this.outputPass = new OutputPass();
-    this.gradePass = new ShaderPass(ColorGradeShader);
-    this.composer.addPass(this.renderPass);
+    this.filmPass = new FilmPass({ mobile: this.isMobile });
+    this.composer.addPass(this.scenePass);
     this.composer.addPass(this.bloomPass);
-    this.composer.addPass(this.outputPass);
-    this.composer.addPass(this.gradePass);
+    this.composer.addPass(this.filmPass);
 
     /**
      * Dynamic resolution: effective pixel ratio = min(devicePixelRatio, cap)

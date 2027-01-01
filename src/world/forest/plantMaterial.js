@@ -29,6 +29,9 @@ export const plantHaze = {
   uHazeDensity: { value: 0 },
   uPlanetCenter: { value: new THREE.Vector3() },
   uSunDirPlanet: { value: new THREE.Vector3(0, 1, 0) },
+  uHazeSun: { value: new THREE.Color() },
+  uHazeAway: { value: new THREE.Color() },
+  uHazeLow: { value: 0 },
 };
 
 const VERTEX_PARS = /* glsl */ `
