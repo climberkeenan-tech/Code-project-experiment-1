@@ -106,6 +106,7 @@ export class Shop {
     if (this.isOpen || this.game.paused) return;
     if (this.recruits.length === 0) this._refillRecruits();
     this.isOpen = true;
+    this.game.input.menuOpen = true;
     this.game.paused = true;
     this._setFab(false);
     this.el.classList.remove('hidden');
@@ -117,6 +118,7 @@ export class Shop {
   close() {
     if (!this.isOpen) return;
     this.isOpen = false;
+    this.game.input.menuOpen = false;
     this.game.paused = false;
     this._setFab(true);
     this.el.classList.add('hidden');

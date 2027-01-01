@@ -93,6 +93,8 @@ const TREE_SLOTS = 8;
 
 const _dir = new THREE.Vector3();
 const _pos = new THREE.Vector3();
+/** The ground under the viewer. Only `update` may write it: building tiles reuses every other scratch vector. */
+const _ground = new THREE.Vector3();
 const _normal = new THREE.Vector3();
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
@@ -170,25 +172,25 @@ function buildKit(engine) {
   const cover = {};
   if (sheets.fern) {
     cover.fern = [1, 2, 3].map((seed) => [part(buildFern({ seed, fronds: 9 + seed }).leaf, 'fern', 'leaf', coverFade, {
-      shrink: true, bend: { sway: 0.03, flutter: 0.012, height: 0.5 }, tint: [0.62, 0.78, 0.5], through: [1.1, 1.4, 0.4],
+      shrink: true, bend: { sway: 0.03, flutter: 0.012, height: 0.5, push: 0.38 }, tint: [0.62, 0.78, 0.5], through: [1.1, 1.4, 0.4],
     })]);
   }
   if (sheets.leaf) {
     cover.bush = [4, 9].map((seed) => [part(buildBush({ seed, height: 1.15 }).leaf, 'leaf', 'leaf', coverFade, {
-      shrink: true, bend: { sway: 0.05, flutter: 0.02, height: 1.2 }, tint: [0.42, 0.58, 0.27], through: [1.3, 1.5, 0.45],
+      shrink: true, bend: { sway: 0.05, flutter: 0.02, height: 1.2, push: 0.42 }, tint: [0.42, 0.58, 0.27], through: [1.3, 1.5, 0.45],
     })]);
   }
   if (sheets.fir && sheets.bark_fir) {
     cover.sapling = [41, 52, 63].map((seed) => {
       const geo = buildConifer({ seed, height: 2.6, crown: 0.05, reach: 0.3, detail: 1, whorls: 13, boughs: 6 });
-      const o = { shrink: true, bend: { sway: 0.05, flutter: 0.01, height: 2.6 } };
+      const o = { shrink: true, bend: { sway: 0.05, flutter: 0.01, height: 2.6, push: 0.3 } };
       return [part(geo.bark, 'bark_fir', 'bark', coverFade, o), part(geo.leaf, 'fir', 'leaf', coverFade, { ...o, through: [0.9, 1.1, 0.4] })];
     });
   }
   if (sheets.weeds) {
     const heights = [0.95, 0.9, 1.0, 1.15, 0.95, 0.55, 0.5, 0.55];
     cover.weed = heights.map((height, cell) => [part(buildWeed({ cell, height }).leaf, 'weeds', 'leaf', coverFade, {
-      shrink: true, shadow: false, detail: false, bend: { sway: 0.09, flutter: 0.01, height }, through: [1.1, 1.3, 0.5], tint: [0.85, 0.95, 0.7],
+      shrink: true, shadow: false, detail: false, bend: { sway: 0.09, flutter: 0.01, height, push: 0.5 }, through: [1.1, 1.3, 0.5], tint: [0.85, 0.95, 0.7],
     })]);
   }
 
@@ -457,7 +459,7 @@ class PlanetVegetation {
     if (!variants.length) return;
     const find = (kind) => order.find((o) => o.kind === kind);
     const n = 6;
-    this._layer('cover', {
+    this.cover = this._layer('cover', {
       variants, tileSize: 12, radius: kit.tier.cover, castShadow: true, shadowRadius: kit.tier.coverShade, ceiling: 120,
       generate: (tile, emit) => {
         sampleGrid(this.planet, tile, n, this._grid);
@@ -482,6 +484,9 @@ class PlanetVegetation {
           _q.premultiply(_spin);
           const s = scaleMin + (scaleMax - scaleMin) * size;
           _m.compose(_pos, _q, _scale.set(s, s * (0.9 + 0.2 * which), s));
+          // A bush slows you down and pushes back; a young tree has a stem.
+          if (kind === 'bush' && s > 0.5) tile.collide(_pos.clone(), 0.62 * s, true);
+          if (kind === 'sapling' && s > 0.55) tile.collide(_pos.clone(), 0.09 * s);
           const lum = 0.8 + 0.4 * which;
           const { scrub } = this.world;
           if (scrub) {
@@ -576,17 +581,17 @@ class PlanetVegetation {
    * @param {number} budgetMs time allowed for building tiles this frame
    */
   update(viewer, altitude, budgetMs) {
-    _pos.copy(viewer).normalize().multiplyScalar(Math.max(viewer.length() - Math.max(0, altitude), this.planet.radius * 0.9));
+    _ground.copy(viewer).normalize().multiplyScalar(Math.max(viewer.length() - Math.max(0, altitude), this.planet.radius * 0.9));
     const deadline = performance.now() + budgetMs;
     for (const layer of this.layers) {
       const on = altitude < layer.ceiling;
       layer.setVisible(on);
       if (!on) continue;
-      layer.recenter(_pos);
+      layer.recenter(_ground);
       layer.stream(deadline);
     }
     this.cull(viewer);
-    if (altitude < 40 && this._collidersAt.distanceTo(_pos) > 5) this._gatherColliders(_pos.clone());
+    if (altitude < 40 && this._collidersAt.distanceTo(_ground) > 5) this._gatherColliders(_ground.clone());
   }
 
   /** Pick what the camera and the shadow map will see this frame. */
@@ -619,7 +624,7 @@ class PlanetVegetation {
     this._collidersAt.copy(at);
     this.colliders.length = 0;
     const clear = plantUniforms.uClear.value;
-    for (const layer of [this.trunks, this.solids]) {
+    for (const layer of [this.trunks, this.solids, this.cover]) {
       if (!layer) continue;
       if (layer.pending.length) this._collidersAt.x = Infinity; // still filling in: look again
       for (const tile of layer.tiles.values()) {

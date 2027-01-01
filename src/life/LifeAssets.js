@@ -5,6 +5,7 @@ import { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js';
 import { loadRetry } from '../core/loadRetry.js';
 import { applyAtmosphericHaze } from '../world/hazeShader.js';
 import { plantHaze } from '../world/forest/plantMaterial.js';
+import { dressSuit } from './suitMaterial.js';
 
 /**
  * People and animals: rigged models from the Microsoft Rocketbox library
@@ -42,6 +43,10 @@ function prepareModel(gltf) {
     // The bind-pose bounds are too small for a running pose.
     node.frustumCulled = false;
     const m = node.material;
+    if (/^suit_/.test(m.name)) {
+      dressSuit(m);
+      return;
+    }
     m.envMapIntensity = 0.3;
     // Their UVs run bottom-up, so the loader's flip of the green channel,
     // meant for top-down ones, has to be undone.

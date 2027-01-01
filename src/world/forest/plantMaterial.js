@@ -93,6 +93,14 @@ const PLACE = /* glsl */ `
       float flut = uBend.y * (0.4 + 0.6 * hN)
         * sin(uWindTime * 4.3 + phase * 2.3 + transformed.x * 2.7 + transformed.y * 1.9 + transformed.z * 2.1);
       transformed += objectNormal * flut * (0.5 + gust);
+      if (uBend.w > 0.0) {
+        // Undergrowth gives way to whoever wades through it.
+        vec3 away = wPos - uWalker;
+        away -= iUp * dot(away, iUp);
+        float gap = length(away);
+        float push = (1.0 - smoothstep(0.15, 1.0, gap)) * uBend.w * hN;
+        transformed += (((away / (gap + 1e-3)) * push - iUp * push * 0.35) * iBasis) / max(iScale2, vec3(1e-6));
+      }
       #ifdef PLANT_SHRINK
         transformed *= vPlantFade.x * vPlantFade.y;
       #endif
@@ -240,7 +248,7 @@ export function createPlantDepthMaterial(source, o) {
   const bend = o.bend ?? {};
   const own = {
     uFade: { value: new THREE.Vector4(...o.fade) },
-    uBend: { value: new THREE.Vector4(bend.sway ?? 0, bend.flutter ?? 0, bend.height ?? 1, 0) },
+    uBend: { value: new THREE.Vector4(bend.sway ?? 0, bend.flutter ?? 0, bend.height ?? 1, bend.push ?? 0) },
   };
   const defines = o.shrink ? '#define PLANT_SHRINK\n' : '';
   material.onBeforeCompile = (shader) => {

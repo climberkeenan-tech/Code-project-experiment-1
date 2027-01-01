@@ -84,6 +84,8 @@ export class Input {
     this.lookDelta = { x: 0, y: 0 };
     /** Element to capture the mouse on while on foot; a click re-captures. */
     this.lockTarget = null;
+    /** A menu has the mouse: playing on must not take it back. */
+    this.menuOpen = false;
 
     /** Keys currently held, by KeyboardEvent.code. */
     this.keys = new Set();
@@ -145,6 +147,8 @@ export class Input {
     if (e.metaKey || e.ctrlKey) return;
     this.keys.add(e.code);
     if (e.code === 'Space') e.preventDefault();
+    // Any key takes the mouse back, should the first try have been refused.
+    if (this.mode === 'foot' && this.lockTarget && !e.repeat && !this.menuOpen && !/Escape|KeyT|KeyM|Tab/.test(e.code)) this.lockPointer();
     // Context action (interact / mine / board / disembark) — edge-triggered,
     // ignore auto-repeat so a held key fires once.
     if (e.code === 'KeyE' && !e.repeat) this.interactQueued = true;
@@ -194,7 +198,7 @@ export class Input {
       return;
     }
     this.mouse.buttons |= 1 << e.button;
-    if (this.mode === 'foot' && e.target === this.lockTarget) this.lockPointer();
+    if (this.mode === 'foot' && e.target === this.lockTarget && !this.menuOpen) this.lockPointer();
   }
 
   _onPointerUp(e) {

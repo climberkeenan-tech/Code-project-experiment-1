@@ -29,6 +29,11 @@ const AIR_CONTROL = 1.2;
 const JUMP_SPEED = 7.6;
 const GRAVITY = 19;
 const SWIM_SPEED = 4.5;
+const JET_LIFT = 17; // m/s² more than gravity
+const JET_CLIMB = 9.5; // m/s, the fastest it lifts
+const JET_PACE = 15; // m/s over the ground
+const JET_SECONDS = 4.6; // of burning on full tanks
+const STEP_UP = 0.55; // ledges this high are walked onto
 const FLOAT_DEPTH = 1.35; // feet this far under the surface before swimming
 const AIR_SECONDS = 22; // how long you can hold your breath
 const AVATAR_RADIUS = 0.45; // for prop collision
@@ -64,6 +69,10 @@ export class OnFootController {
     this.firstPerson = false;
     this._boom = BOOM;
     this._coyote = 0;
+    /** Jetpack: fuel left 0..1, and how hard it burns. */
+    this.fuel = 1;
+    this.jet = 0;
+    this._jetReady = false;
 
     this.planet = null;
     this.scatter = null;
@@ -405,6 +414,7 @@ export class OnFootController {
       // Buoyancy: the suit's air drifts you up; the jump key kicks for it.
       a.vVel += (0.45 - a.vVel) * Math.min(1, dt * 3.5);
       if (w.jump) a.vVel = 3;
+      this.jet = 0;
       a.position.addScaledVector(a.up, a.vVel * dt);
       // Can't swim above the surface.
       radial = this._tmp.copy(a.position).sub(center).length();
@@ -421,14 +431,16 @@ export class OnFootController {
       if (this._move.lengthSq() > 1) this._move.normalize();
       // A half-pushed stick walks; full is a run; wading slows you down.
       const wading = hasOcean ? clamp((seaLevel - radial) / FLOAT_DEPTH, 0, 1) : 0;
-      const pace = (w.sprint ? SPRINT_SPEED : RUN_SPEED) * (1 - wading * 0.55);
+      const jetting = this._burn(dt, w);
+      const pace = jetting ? JET_PACE : (w.sprint ? SPRINT_SPEED : RUN_SPEED) * (1 - wading * 0.55);
       a.velocity.addScaledVector(a.up, -a.velocity.dot(a.up));
-      const rate = !a.grounded ? AIR_CONTROL : this._move.lengthSq() > 0.01 ? SPEED_UP : SLOW_DOWN;
+      const rate = jetting ? 1.7 : !a.grounded ? AIR_CONTROL : this._move.lengthSq() > 0.01 ? SPEED_UP : SLOW_DOWN;
       a.velocity.lerp(this._move.multiplyScalar(pace), damp(rate, dt));
       a.position.addScaledVector(a.velocity, dt);
 
       // Gravity along the radial.
-      a.vVel -= GRAVITY * dt;
+      if (jetting) a.vVel += (JET_CLIMB - a.vVel > 0 ? JET_LIFT + Math.max(0, -a.vVel) * 1.5 : -6) * dt;
+      else a.vVel = Math.max(a.vVel - GRAVITY * dt, -55);
       a.position.addScaledVector(a.up, a.vVel * dt);
     }
 
@@ -463,7 +475,7 @@ export class OnFootController {
     const rNow = this._tmp.length();
     this._tmp.divideScalar(rNow);
     const bed = planet.sampler.height(this._tmp.x, this._tmp.y, this._tmp.z);
-    const groundH = sea === 'ice' ? Math.max(bed, SEA_LEVEL) : bed;
+    const groundH = Math.max(sea === 'ice' ? Math.max(bed, SEA_LEVEL) : bed, this._floorUnder(rNow - planet.radius));
     this._feelHeat(dt, sea === 'lava' ? planet.radius + SEA_LEVEL - rNow : -1, groundH);
     const surfaceR = planet.radius + groundH;
     // Going downhill the feet keep to the ground instead of skipping off it.
@@ -472,7 +484,10 @@ export class OnFootController {
     if (rNow <= surfaceR + follow) {
       const fall = a.vVel;
       a.position.addScaledVector(a.up, surfaceR - rNow);
-      if (!a.grounded && fall < -4 && !this.swimming) this.game.events.emit('onfoot:step', Math.min(1, -fall / 10));
+      if (!a.grounded && fall < -4 && !this.swimming) {
+        this.game.events.emit('onfoot:step', Math.min(1, -fall / 10));
+        this.game.events.emit('onfoot:landed', -fall);
+      }
       a.grounded = true;
       a.vVel = 0;
       this._coyote = 0.1;
@@ -491,11 +506,49 @@ export class OnFootController {
     this.eyeUnder = this.swimming && hasOcean && eyeR < seaLevel - 0.1;
   }
 
+  /**
+   * Hold jump in the air to fly: burns fuel, which comes back on the ground.
+   * @returns {boolean} whether the jets are lit
+   */
+  _burn(dt, w) {
+    const a = this.avatar;
+    if (a.grounded) {
+      this._jetReady = false;
+      this.fuel = Math.min(1, this.fuel + dt / 1.6);
+    } else if (!w.jump) {
+      this._jetReady = true; // let go once since the jump
+      this.fuel = Math.min(1, this.fuel + dt / 9);
+    } else if (a.vVel < 1.5) {
+      this._jetReady = true; // or kept holding past the top of it
+    }
+    const lit = w.jump && this._jetReady && !a.grounded && this.fuel > (this.jet > 0 ? 0 : 0.06);
+    if (lit) this.fuel = Math.max(0, this.fuel - dt / JET_SECONDS);
+    this.jet = lit ? 1 : 0;
+    return lit;
+  }
+
+  /** Height of the highest roof, deck or step right under the feet, or -Infinity. */
+  _floorUnder(feet) {
+    let best = -Infinity;
+    const { radius } = this.planet;
+    for (const c of this.game.settlements?.colliders ?? []) {
+      if (!c.box || c.dead) continue;
+      const off = this._push.copy(this._local2).sub(c.local);
+      const { box } = c;
+      if (Math.abs(off.dot(box.ax)) > box.hx + 0.1 || Math.abs(off.dot(box.az)) > box.hz + 0.1) continue;
+      const above = off.dot(this.avatar.up) - c.height;
+      if (above < -STEP_UP - Math.max(0, -this.avatar.vVel) * 0.05) continue;
+      best = Math.max(best, feet - above);
+    }
+    return Math.min(best, radius);
+  }
+
   /** Push the avatar out of an upright box through its nearest side. */
   _leaveBox({ local, box, r, height }) {
     const a = this.avatar;
     const off = this._push.copy(this._local2).sub(local);
-    if (off.lengthSq() > (r + 2) ** 2 + 400 || off.dot(a.up) > height) return;
+    const rise = off.dot(a.up);
+    if (off.lengthSq() > (r + 2) ** 2 + height * height || rise > height - STEP_UP || rise < (box.under ?? -400)) return;
     const x = off.dot(box.ax);
     const z = off.dot(box.az);
     const ox = box.hx + AVATAR_RADIUS - Math.abs(x);
@@ -512,7 +565,8 @@ export class OnFootController {
     const a = this.avatar;
     this.explorer.update(dt, {
       position: a.position, up: a.up, velocity: a.velocity, look: a.forward,
-      grounded: a.grounded || this._coyote > 0, swimming: this.swimming, visible: !this.firstPerson,
+      grounded: a.grounded || this._coyote > 0, swimming: this.swimming, under: this.eyeUnder,
+      jet: this.jet, fall: a.vVel, visible: !this.firstPerson,
     });
     if (this.explorer.stepped && !this.swimming) this.game.events.emit('onfoot:step', a.velocity.length() / 16);
   }

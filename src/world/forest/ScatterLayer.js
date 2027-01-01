@@ -295,7 +295,7 @@ export class ScatterLayer {
       };
       this.generate({
         at, size: this.tileSize, random: tileRandom(face, i, j, this.seed),
-        collide: (local, r) => (tile.colliders ??= []).push({ local, r }),
+        collide: (local, r, soft = false) => (tile.colliders ??= []).push({ local, r, soft }),
       }, emit);
       this.tiles.set(key, tile);
       this.version++;
