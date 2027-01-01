@@ -6,6 +6,7 @@ import { createPlayerShip } from '../../ship/ShipFactory.js';
 import { TownKit, at } from './TownKit.js';
 import * as B from './buildings.js';
 import { townAssets } from './TownAssets.js';
+import { Shuttle } from './Shuttle.js';
 
 /**
  * One colony, standing on the level ground that Settlements asked the terrain
@@ -439,6 +440,7 @@ export class Town {
     this.ship = rig.group;
     this.group.add(rig.group);
     this._solid(x, 0, 0, { r: Math.min(5, (Math.min(size.x, size.z) * k) / 2), height: size.y * k });
+    this.shuttle = new Shuttle(this.game, rig.group, rig, this.colliders.at(-1));
   }
 
   /** A lamp for lamps.js: town metres, height above ground, reach. */
@@ -449,6 +451,7 @@ export class Town {
 
   /** @param {number} night 0 in daylight … 1 after dark */
   update(dt, night, elapsed) {
+    this.shuttle.update(dt, elapsed);
     const m = this.materials;
     m.beacon.emissiveIntensity = (elapsed % 2 < 0.25 ? 9 : 0.3) * (0.4 + night * 0.6);
     if (Math.abs(night - this._night) < 0.01) return;
@@ -461,6 +464,7 @@ export class Town {
   }
 
   dispose() {
+    this.shuttle.dispose();
     this.group.removeFromParent();
     this.group.traverse((node) => {
       if (!node.isMesh || this.ship === node || node.userData.shared) return;

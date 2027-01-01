@@ -1,14 +1,14 @@
 # Starfall Frontier — Complete Developer Handoff
 
 _The **single, current** handoff for everything built so far. **Current build:
-BUILD 40.** Development branch `claude/handoff-md-verify-uxi68e`;
+BUILD 41.** Development branch `claude/handoff-md-verify-uxi68e`;
 every published build is also pushed to the default branch
 `claude/3d-space-exploration-game-ogrezx`, whose workflow publishes to
 `gh-pages`. This file has three parts:_
 
 - **PART A — The complete game**: everything that exists right now, by topic,
   with current numbers. Read this to understand the game.
-- **PART B — Build-by-build history** (base game → BUILD 40): the full
+- **PART B — Build-by-build history** (base game → BUILD 41): the full
   changelog with per-build rationale and the playtest quotes that drove it.
 - **PART C — Deep architecture reference**: the code-level documentation
   (ship system, services, save schema, event catalogue…). Written around
@@ -27,7 +27,8 @@ A browser space game (Vite + three.js r170, all JavaScript, no plugins, no
 login): fly a 6-DOF ship through a procedurally generated multi-star universe,
 descend through atmospheres to planet surfaces **with no loading screens**,
 walk on foot, mine, trade, fight, command fleets, raid the enemy fortress —
-through photorealistic photogrammetry forests (BUILD 29).
+through photo-scanned forests, and visit towns whose people talk, trade and
+give out work (BUILD 41).
 
 **Publish ritual** (how every build reaches the player): bump the build stamp
 in `src/ui/Screens.js` → `npm run build` → zip `dist/` to
@@ -139,8 +140,17 @@ but switch to a meaningfully closer ally (bias 1.25). The whole combat FSM
 *and* enemy gunfire follow the victim, so allies genuinely get hunted and
 killed. The apex only ever hunts the player. Ambient population comes from a
 territorial EncounterDirector (regions, cooldowns, despawn 14 km, global cap
-10) plus kill-escalation Reinforcements (2 replacements per kill, warp out to
-escape) — both suppressed during missions and in the editor.
+10) plus Reinforcements — since BUILD 41 a **finite** reserve
+(`min(8, hostiles + 1)` ships per fight); clearing them all fires
+`combat:secured` and pays a ~50% bonus. Both are suppressed during missions.
+
+**Squads** (BUILD 41, `src/ai/Squad.js`): ships that spawn together fight
+together. A squad hands out attack turns, so only 2–4 (by the player's ship
+level, + escorts/4) press the attack while the others flank, extend or cover.
+`EnemyShip` states: patrol / chase / attack / extend / flank / evade /
+retreat. They fly attack passes (`attackPass.js`), use asteroids for cover,
+light burners to catch a fleeing target, lead by relative velocity and talk on
+the radio (`comms:line`).
 
 ## A6. The Obsidian Leviathan — the enemy HUB (`src/ai/Leviathan.js`)
 
@@ -219,64 +229,55 @@ rewards feed XP at 6·√reward. `missionIndex` persists in the save.
 
 ## A10. On foot
 
-Land, stop fully, `E` to disembark: first-person sphere-walking with radial
-gravity, jump/sprint, tiered ore mining (`E`), solid trees/rocks, swimming
-with an air meter (bubbles, drowning drops your ore in a recoverable surface
-bag), on-screen arrows back to your ship and to nearby ore, `N` toggles nav
-markers. Boarding requires walking back to the ship.
+Land, stop fully, `E` (phone: EXIT) to step out. Third-person shoulder camera
+by default, `V` for first person; the mouse is captured on click. Sphere
+walking with radial gravity, momentum, jump, sprint, helmet torch (`F`,
+automatic in the dark), ore mining, solid trees/rocks/buildings, swimming with
+an air meter. Drowning or burning drops your ore in a recoverable bag.
 
-## A11. The photoreal forest (BUILD 29)
+- **Seas** (`src/world/Sea.js`): one mesh per terrain patch, with depth per
+  vertex. `seaKind()` is `water` (swim), `ice` (walk on it) or `lava` (1.5 s
+  before you burn and wake up by the ship).
+- **Explorer, people, animals** (`src/onfoot/Explorer.js`, `src/life/`): rigged
+  Microsoft Rocketbox models. `PersonMotion` blends gaits by speed; `Wildlife`
+  herds graze, watch and bolt; `Birds` are instanced.
+- **Weather** (`src/world/Weather.js`): one cloud of 6,000 points that wraps
+  around the camera. Snow, ash and embers, dust, seeds, fireflies.
+- **Towns** (`src/world/Settlements.js`, `src/world/town/`): three colonies on
+  ground the terrain sampler levels for them (`sampler.pads`). `Colonists`
+  stand at posts, chat in groups and stroll; `factions.js` has names and lines.
+  `Shuttle.js` makes the ship on the pad come and go.
+- **Jobs** (`src/missions/TownJobs.js`): flight controller = courier, warden =
+  raiders in orbit, engineer = ore, xenobiologist = animal survey. First talk
+  offers, second accepts, one job at a time, saved as `jobs`.
+- **First flight** (`src/missions/FirstSteps.js`, `game.guide`): seven goals
+  for new players, saved as `guide`. Old saves skip it.
 
-Every tree in the game is a **real photogrammetry scan** (Poly Haven, CC0 —
-`docs/ASSET_LICENSES.md`): fir conifer (45k tris), two island broadleafs,
-jacaranda (66k tris), quiver tree, standing snag, fallen log, stump, fern,
-plus the ez-tree MIT grass card. Meshopt GLBs in `public/models-glb/trees/`
-(~24 MB, streamed in the background at game start — NOT start-gated).
+## A11. Planet surfaces (rewritten in BUILD 41)
 
-- **`src/world/forest/ForestAssets.js`** — lazy singleton loader. Each GLB
-  carries LOD0 + a simplified LOD1 as sibling nodes (shared textures). All
-  materials are patched once with an instancing-safe WIND vertex shader
-  (trunk sway + leaf flutter, phase from the instance translation; bark and
-  leaves share the sway term so canopies never tear off trunks) and the
-  planet haze (with an instanceMatrix fix — the stock injection ignores
-  instancing). ⚠️ meshopt-quantized positions are normalized int16: they are
-  converted to float32 BEFORE node transforms are baked, or every mesh
-  clamps into a unit box (bit us once). Impostors: each tree species is
-  rendered once into a 256² RT and applied to a cross-quad (4 tris/tree).
-- **`SurfaceScatter._buildForest`** — trees live on a DETERMINISTIC 8 m
-  lattice in planet-local space (cell hash → existence/species/size/yaw/
-  tint), so every rebuild reproduces the same forest. Three rings around
-  the patch center: LOD0 ≤ 70 m (casts shadows), LOD1 ≤ 200 m, impostors to
-  420 m. Walking > 90 m from the center re-centers the rings (same trees,
-  upgraded detail). Density = the SAME biome-noise forest mask that paints
-  the orbital forest bands — the woods you land in are the woods you saw
-  from space. Per-archetype recipes (`FOREST_PLANS`): terran/ocean dense
-  mixed forest + shore quiver trees; ice frosted firs; desert quiver/snags;
-  volcanic ash-tinted deadwood. One 877k-tri HERO scan per landing site
-  (THREE.LOD swap at 150 m).
-- Undergrowth (vegetated worlds, BUILD 30): a BUSH layer (the island2 scan
-  at 1.2–2.4 m), ferns, and a ~120k-instance GRASS CARPET (24–30 tufts per
-  lattice cell sharing one terrain sample, broad non-uniform width, out to
-  200 m) — bare ground effectively never shows on foot. Grass sprite is
-  grayscale — tinted `0x55803a` at load. Terrain colour darkens toward soil
-  inside the grass band (+ a luminance mottle) so any peek-through reads as
-  shadowed earth, and leaf materials carry a day-gated translucency term
-  (`+albedo × 0.38 × dayFactor`) so backlit foliage never goes black.
-- ⚠️ The mirror GLBs had JPEG leaf textures — ALPHA WAS LOST and every leaf
-  card rendered as a solid rectangle. The pipeline regenerates alpha by
-  luminance-keying the black-background leaf photos (build-trees.mjs) and
-  sets alpha-MASK.
-- Patch grades: ApproachScatter builds 'flight' patches (LOD1 ≤ 120 m +
-  impostors, no undergrowth/hero — cheap under a moving ship); disembarking
-  upgrades to 'full' via `setFullDetail()` (deterministic lattice: same
-  trees, more detail). Full rebuilds cost ~150–250 ms every 55 m walked —
-  amortize if playtests complain.
-- Trunk colliders keep the old contract ({local, r} in `scatter.colliders`);
-  ferns/grass/logs are walk-through. Ore rocks and wildlife are unchanged.
-- Shadows: desktop shadow map 1024→2048 (`Sun.js`); only the LOD0 ring casts.
-- Dev harness: `tools/preview.html` renders any species GLB standalone
-  (`?asset=fir&lod=1`); screenshot harness default timeout is 180 s because
-  SwiftShader pushes millions of triangles per frame.
+The BUILD 29–37 forest (`ForestAssets`, `SurfaceScatter._buildForest`) is
+gone. What replaced it:
+
+- **Ground** (`src/world/terrain/TerrainMaterial.js`): seven photo-scanned
+  layers splatted by biome, slope and height map, triplanar at three scales.
+  `groundMix.js` mirrors the weights on the CPU; change both together.
+  Volcanic worlds add glowing cracks (`uMolten`).
+- **Plants** (`src/world/forest/`): `PlantBuilder` grows trees and bushes in
+  code from scanned bark and leaf textures; `Vegetation` streams them in tiles
+  around the camera (`ScatterLayer`), deterministic per planet;
+  `Impostors` bakes far trees from four sides. All share `plantMaterial.js`:
+  wind, dithered fades, translucent leaves, snow on ice worlds.
+  ⚠️ `applyAtmosphericHaze` overwrites `onBeforeCompile`: call it first, then
+  wrap. ⚠️ Don't add keys to `planet.hazeUniforms` unless `plantHaze` has them.
+- **Light** (`src/world/skyModel.js`): sky, haze, sun and ambient colour come
+  from one scattering model with a GLSL and a JS twin. `lamps.js` adds town
+  lamps and the torch without real lights.
+- **Camera** (`src/core/post/`): ScenePass → GlowPass → FilmPass. Exposure
+  adapts near planets towards `filmPass.key` (per world: `exposureKey`).
+- A day lasts about 24–34 minutes.
+- Dev harness: `node tools/surface-shots.mjs <outDir> --size 960x540 --views
+  ice:22:-3:120:3` (place:sun height:pitch:yaw:camera height). It stops the
+  engine at once, or the software renderer starves the model loaders.
 
 ## A12. Economy, progression, persistence
 
@@ -307,9 +308,18 @@ banners for every major event), radar (blips + planet/apex/fortress rim
 arcs), canvas target overlay (enemy brackets with health, blue ally boxes,
 missile marks, off-screen arrows, warp marker, ☠ Leviathan marker, on-foot
 ship/ore arrows), damage vignette, hitmarkers, underwater/air-meter overlays,
-touch controls (virtual sticks + buttons), death/respawn screens.
+touch controls, death/respawn screens. Since BUILD 41: a live title scene
+(`src/ui/TitleScene.js`), goal and job panels and a radio on the left, small
+toasts on the right for money and kills, Saira as the typeface.
+
+**Touch** (`src/ui/TouchControls.js`): two sticks that appear under the
+thumbs. Buttons are shown only when they would do something; the round USE
+button takes its name from the prompt (EXIT, TALK, MINE, TAKE…). `.touch` on
+`#ui-root` switches the HUD layout.
+
 Audio is 100% synthesized WebAudio (engine loops, lasers, missiles,
-explosions, UI chimes, ambient music) — zero audio assets.
+explosions, UI chimes, music) — zero audio assets. `src/audio/Ambience.js`
+adds wind, surf, birds, crickets, lava, town hum and footsteps.
 
 ## A14. Controls reference
 
@@ -319,7 +329,7 @@ T shop · J hyperdrive · B cycle warp target · L auto-land · G fleet
 launch/recall (or Night Hawk / Star Destroyer popups) · V focus fire ·
 N nav markers · Esc close popups.
 **On foot**: WASD walk · mouse/arrows look · Space jump · Shift sprint ·
-E mine/recover/board.
+E talk/mine/recover/board · F torch · V first/third person · T shop.
 
 ## A15. Dev workflow
 
@@ -337,10 +347,10 @@ E mine/recover/board.
   → drop in `public/models-glb/` → register in `MODELS` (+ measure thruster
   anchors for flyables) → catalog entry. Models are gated behind the
   start-screen loader.
-- **Network reality of this workspace**: npm registry, raw.githubusercontent.com
-  and media.githubusercontent.com (Git-LFS) work for ANY public repo;
-  kenney.nl / quaternius.com / polyhaven.com / jsdelivr / unpkg / huggingface
-  are blocked; Unreal marketplace assets are UE-only by licence and format.
+- **Network in this workspace** (checked in BUILD 41): the environment's policy
+  decides; Poly Haven downloads now work directly. Older notes in PART B that
+  call it blocked are outdated. Unreal marketplace assets are UE-only by
+  licence and format.
   BUILD 29 sourced Poly Haven CC0 photogrammetry via public GitHub mirrors of
   the CC0 originals (legal — see `docs/ASSET_LICENSES.md`); user-uploaded
   Meshy GLBs remain the other channel.
@@ -349,11 +359,10 @@ E mine/recover/board.
 
 ## A16. Known gaps & pending
 
-- **Waiting on user assets**: animal replacements, ore models.
-- Forest impostor ring uses static cross-quads (no camera facing) — fine at
-  200 m+, revisit if a telephoto camera is ever added.
-- Wildlife and ore rocks are still primitive procedural meshes — next
-  photoreal candidates after trees.
+- Frame rate has only been checked in a software renderer. Low flight over a
+  town draws about 1,050 calls and 1.3 M triangles; if phones struggle, larger
+  terrain patches (33×33) would roughly quarter the 320 terrain calls.
+- Rocketbox people have no lip movement.
 - `sovereign` still flies the procedural hull (reserved for a future model).
 - The Leviathan doesn't persist its destruction (respawns next session) —
   arguably a feature (endless raid target).
@@ -393,6 +402,7 @@ E mine/recover/board.
 | 38 | **reliable assets**: fault-tolerant loaders — quorum-ready forest + per-file timeout/retry (one stalled file no longer renders ZERO trees) · ship-load retry (no more procedural "missing new designs") · 15.3 MB hero.glb → 4.1 MB, optional |
 | 39 | **level up**: player XP/level system (`core/Progression.js`) — every ship unlocks by LEVEL, one per 10 levels in playtest order (SF-10 free → SF-150 at 120); mission ship-grants removed; save v4 (`xp`) |
 | 40 | **paced progression**: XP sqrt-scaled (kills 8·√cr, missions 6·√reward, ore 2·√value) + steeper curve 28·(L−1)^1.8 — level 10 unlocks the SF-20 ONLY (one apex bounty used to jump ~50 levels); save v5 discards v4's credit-inflated xp |
+| 41 | **the overhaul**: scanned ground, grown forests, real seas, sky and light model · third-person explorer, animals, weather · three towns with people, jobs and traffic · squad AI with finite reserves · title scene, first-flight goals, HUD and phone layout |
 
 Full details for every build: PART B below.
 
@@ -1138,6 +1148,24 @@ colliders**; every other species had loaded fine.
   lv10 → SF-20 purchasable while the SF-30 still DENIES with 9.9M credits,
   200k more XP → lv139 → 0 locked, save v5 roundtrip, fake v4 blob with
   999,999 xp → discarded (level 1), v5 blob with 1,461 xp → level 10.
+
+### BUILD 41 — the overhaul (playtest: "make this 10 times better… I don't
+### like the planets up close… the AI definitely sucks… real other of life")
+- **Planets**: see A11. Every surface, plant, sea and sky was replaced.
+  Frozen worlds have snowy trees and seas you can walk on; volcanic worlds are
+  black basalt with lava in the cracks.
+- **On foot**: see A10. Visible explorer, animals, weather, towns, jobs.
+- **Combat**: see A5. The old AI never hit a pilot flying straight and sent
+  two new ships for every kill, forever. Simulated fights now: a starter ship
+  flying straight dies in ~20 s, one that weaves survives, and a good pilot
+  clears the area and is paid for it.
+- **First minutes**: new start position facing the home world, title scene,
+  seven guided goals. Haven Reach stands on the sunny side facing the start.
+- **Bugs found by playing**: on a computer `E` strafed the landed ship, which
+  kept the hatch shut; on phones USE was hidden in flight, so nobody could
+  leave the ship at all; loads gave up when the computer was merely busy.
+- **Removed**: the BUILD 29–37 tree GLBs except `quiver` and `snag`.
+- Save: new keys `guide` and `jobs`; older saves load unchanged.
 
 ### Local dev + browser-only play
 **`LOCAL_DEV.md`** + a **`run.command`** launcher let a Mac run the game locally

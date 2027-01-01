@@ -56,7 +56,7 @@ export class Screens {
         </div>
         <div class="title-controls" data-el="controlList">${this._controls()}</div>
       </div>
-      <div class="build-tag">BUILD 40 — paced progression: XP is sqrt-scaled, level 10 unlocks the SF-20 only</div>
+      <div class="build-tag">BUILD 41 — the overhaul</div>
     `;
     this.root.appendChild(el);
     this.root.classList.add('at-title');

@@ -472,7 +472,7 @@ export class OnFootController {
     if (rNow <= surfaceR + follow) {
       const fall = a.vVel;
       a.position.addScaledVector(a.up, surfaceR - rNow);
-      if (!a.grounded && fall < -4 && !this.swimming) this._footfall(Math.min(1, -fall / 10));
+      if (!a.grounded && fall < -4 && !this.swimming) this.game.events.emit('onfoot:step', Math.min(1, -fall / 10));
       a.grounded = true;
       a.vVel = 0;
       this._coyote = 0.1;
@@ -508,21 +508,13 @@ export class OnFootController {
     this._local2.copy(a.position).sub(this.planet.group.position);
   }
 
-  /** A boot landing: a soft crunch, heavier the harder it lands. */
-  _footfall(weight) {
-    this.game.audio?.playNoise?.({
-      duration: 0.09 + weight * 0.08, gain: 0.05 + weight * 0.12,
-      filterFreq: 900 + Math.random() * 500 - weight * 300, filterEnd: 120, playbackRate: 0.7 + Math.random() * 0.25,
-    });
-  }
-
   _updateBody(dt) {
     const a = this.avatar;
     this.explorer.update(dt, {
       position: a.position, up: a.up, velocity: a.velocity, look: a.forward,
       grounded: a.grounded || this._coyote > 0, swimming: this.swimming, visible: !this.firstPerson,
     });
-    if (this.explorer.stepped && !this.swimming) this._footfall(a.velocity.length() / 16);
+    if (this.explorer.stepped && !this.swimming) this.game.events.emit('onfoot:step', a.velocity.length() / 16);
   }
 
   _updateCamera(dt) {

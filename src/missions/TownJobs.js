@@ -229,8 +229,14 @@ export class TownJobs {
     const site = this._site(job.from);
     if (this._wanted) {
       // They lost you, or you left: they'll be back where they were.
-      for (const ship of this._wanted) if (!game.enemies.enemies.includes(ship)) this._wanted.delete(ship);
-      if (!this._wanted.size) this._wanted = null;
+      for (const ship of this._wanted) {
+        if (game.enemies.enemies.includes(ship)) continue;
+        this._wanted.delete(ship);
+        if (!ship.alive) job.have++; // an ally got it
+      }
+      if (this._wanted.size) return;
+      this._wanted = null;
+      if (job.have >= job.need) this._finish('guard', 'That was the last of them. The money’s in your account.');
       return;
     }
     if (game.mode !== 'flight' || !game.player.alive || game.warp?.engaged || ctx.planet !== site.planet || ctx.inAtmosphere) return;

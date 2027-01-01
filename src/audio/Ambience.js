@@ -21,6 +21,7 @@ export class Ambience {
     this._bird = 3;
     this._cricket = 1;
     this.near = { water: 0, height: 0, town: 0 };
+    game.events.on('onfoot:step', (force) => this._step(force));
   }
 
   _start() {
@@ -69,8 +70,6 @@ export class Ambience {
     else this._set(this.surf, open * this.near.water * (lava ? 0.3 : 0.24 * wave), lava ? 110 : 500 + 900 * wave);
     this._set(this.hum, open * this.near.town * 0.16);
 
-    if (onFoot) this._walk(d, under);
-
     const alive = d.archetype === 'terran' || d.archetype === 'ocean';
     if (!alive || !onFoot || under) return;
     const sun = planet.sunDir.dot(_v);
@@ -87,18 +86,12 @@ export class Ambience {
     }
   }
 
-  /** A footfall each time the walker's stride puts one down. */
-  _walk(d, under) {
+  /** A foot comes down. @param {number} force 0..1 */
+  _step(force) {
     const { onfoot, audio } = this.game;
-    const phase = onfoot.explorer?.motion?.phase;
-    const pace = onfoot.avatar.velocity.length();
-    const half = Math.floor((phase ?? 0) * 2);
-    const landed = onfoot.avatar.grounded && !this._onGround;
-    this._onGround = onfoot.avatar.grounded;
-    if (phase === undefined || under || onfoot.swimming) return;
-    if ((half === this._half || pace < 0.4 || !onfoot.avatar.grounded) && !landed) return;
-    this._half = half;
-    const loud = Math.min(1, 0.45 + pace * 0.07) * between(0.8, 1.1);
+    const d = onfoot.planet?.descriptor;
+    if (!d || !audio.ready || onfoot.swimming) return;
+    const loud = Math.min(1, 0.45 + force) * between(0.8, 1.1);
     const wading = d.hasOcean && seaKind(d) === 'water' && this.near.water === 1;
     if (wading) return audio.playNoise({ duration: 0.28, gain: 0.16 * loud, filterFreq: 2600, filterEnd: 500, attack: 0.02, bus: 'ambient' });
     if (this.near.town > 0.35) { // paving
