@@ -41,6 +41,8 @@ export class Input {
       moveZ: 0,
       lookX: 0,
       lookY: 0,
+      turnX: 0, // captured mouse movement this frame, pixels
+      turnY: 0,
       jump: false,
       sprint: false,
     };
@@ -69,6 +71,18 @@ export class Input {
 
     /** Edge-triggered fleet focus-fire command press. */
     this.fleetFocusQueued = false;
+
+    /** Edge-triggered first/third-person toggle while on foot. */
+    this.viewQueued = false;
+
+    /**
+     * Mouse look on foot. While the pointer is locked to the game, movement
+     * is added up here (pixels) and turns the view directly. Without the lock
+     * (refused, or released with Escape) the cursor steers by its position.
+     */
+    this.lookDelta = { x: 0, y: 0 };
+    /** Element to capture the mouse on while on foot; a click re-captures. */
+    this.lockTarget = null;
 
     /** Keys currently held, by KeyboardEvent.code. */
     this.keys = new Set();
@@ -145,7 +159,10 @@ export class Input {
     // Fleet launch/recall.
     if (e.code === 'KeyG' && !e.repeat) this.fleetQueued = true;
     // Fleet focus-fire: order escorts onto your current target.
-    if (e.code === 'KeyV' && !e.repeat) this.fleetFocusQueued = true;
+    if (e.code === 'KeyV' && !e.repeat) {
+      if (this.mode === 'foot') this.viewQueued = true;
+      else this.fleetFocusQueued = true;
+    }
   }
 
   _onKeyUp(e) {
@@ -154,6 +171,11 @@ export class Input {
 
   _onPointerMove(e) {
     if (e.pointerType === 'touch') return; // touch is handled by TouchControls
+    if (document.pointerLockElement) {
+      this.lookDelta.x += e.movementX;
+      this.lookDelta.y += e.movementY;
+      return;
+    }
     const cx = window.innerWidth / 2;
     const cy = window.innerHeight / 2;
     const radius = Math.min(window.innerWidth, window.innerHeight) * 0.42;
@@ -170,6 +192,7 @@ export class Input {
       return;
     }
     this.mouse.buttons |= 1 << e.button;
+    if (this.mode === 'foot' && e.target === this.lockTarget) this.lockPointer();
   }
 
   _onPointerUp(e) {
@@ -192,6 +215,28 @@ export class Input {
   consumeInteract() {
     const v = this.interactQueued;
     this.interactQueued = false;
+    return v;
+  }
+
+  /** Capture the mouse for looking around (call soon after a key or click). */
+  lockPointer(element = this.lockTarget) {
+    this.lockTarget = element;
+    if (this.touchActive || !element?.requestPointerLock || document.pointerLockElement) return;
+    // A refusal is fine: the cursor then steers the view by its position.
+    try {
+      element.requestPointerLock()?.catch?.(() => {});
+    } catch { /* refused */ }
+  }
+
+  releasePointer() {
+    this.lockTarget = null;
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
+  /** Consume the edge-triggered view toggle. */
+  consumeView() {
+    const v = this.viewQueued;
+    this.viewQueued = false;
     return v;
   }
 
@@ -342,10 +387,13 @@ export class Input {
     if (v.look.active) {
       lx = v.look.x;
       ly = v.look.y;
-    } else if (this.mouse.active) {
+    } else if (this.mouse.active && !document.pointerLockElement) {
       lx = applyResponse(this.mouse.x);
       ly = applyResponse(this.mouse.y);
     }
+    w.turnX = this.lookDelta.x;
+    w.turnY = this.lookDelta.y;
+    this.lookDelta.x = this.lookDelta.y = 0;
     if (k.has('ArrowLeft')) lx = -1;
     if (k.has('ArrowRight')) lx = 1;
     if (k.has('ArrowUp')) ly = -1;
@@ -354,7 +402,9 @@ export class Input {
     w.lookY = clampAxis(ly);
 
     w.jump = v.jump || k.has('Space');
-    w.sprint = k.has('ShiftLeft') || k.has('ShiftRight');
+    // On touch, pushing the stick all the way breaks into a sprint.
+    w.sprint = k.has('ShiftLeft') || k.has('ShiftRight')
+      || (v.walk.active && Math.hypot(v.walk.x, v.walk.y) > 0.97);
   }
 }
 

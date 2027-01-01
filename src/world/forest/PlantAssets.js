@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { loadRetry } from '../../core/loadRetry.js';
 
 /**
  * Textures and scanned props the vegetation is made of.
@@ -23,25 +24,6 @@ const PROPS = {
   quiver: 'models-glb/trees/quiver.glb',
   snag: 'models-glb/trees/snag.glb',
 };
-const TIMEOUT_MS = 20000;
-const ATTEMPTS = 3;
-
-async function attempt(load) {
-  for (let n = 1; ; n++) {
-    let timer;
-    try {
-      return await Promise.race([load(), new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('timed out')), TIMEOUT_MS);
-      })]);
-    } catch (err) {
-      if (n >= ATTEMPTS) throw err;
-      await new Promise((r) => setTimeout(r, 400 * 2 ** n));
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-}
-
 class PlantAssets {
   constructor() {
     this.textures = new Map();
@@ -58,7 +40,7 @@ class PlantAssets {
     for (const sheet of SHEETS) {
       for (const channel of ['c', 'n']) {
         const name = `${sheet}_${channel}`;
-        jobs.push(attempt(() => loader.loadAsync(`${dir}${name}.webp`)).then((tex) => {
+        jobs.push(loadRetry(() => loader.loadAsync(`${dir}${name}.webp`)).then((tex) => {
           tex.colorSpace = channel === 'c' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
           tex.anisotropy = Math.min(mobile ? 2 : 8, maxAnisotropy);
           if (sheet.startsWith('bark')) tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
@@ -69,7 +51,7 @@ class PlantAssets {
     const gltf = new GLTFLoader();
     gltf.setMeshoptDecoder(MeshoptDecoder);
     for (const [name, url] of Object.entries(PROPS)) {
-      jobs.push(attempt(() => gltf.loadAsync(url)).then((file) => {
+      jobs.push(loadRetry(() => gltf.loadAsync(url)).then((file) => {
         this.props.set(name, extractMeshes(file.scene));
       }).catch((err) => console.warn(`[plants] prop ${name} failed to load`, err)));
     }

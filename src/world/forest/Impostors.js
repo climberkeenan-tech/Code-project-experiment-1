@@ -184,7 +184,7 @@ export function createImpostorMaterial(atlas, fade) {
           vec3 flatView = normalize(toView - iUp * dot(toView, iUp));
           vec3 up = normalize(iUp - toView * rise * 0.85);
           vec3 right = normalize(cross(iUp, flatView));
-          transformed = (right * position.x + up * position.y) * step(0.001, vPlantFade.x * vPlantFade.y);
+          transformed = (right * position.x + up * position.y) * step(0.001, vPlantFade.x) * vPlantFade.y; // the furthest sink out of sight
           // Which of the four photographs faces the viewer, given the tree's yaw.
           vec3 east = abs(iUp.y) < 0.9 ? normalize(cross(vec3(0.0, 1.0, 0.0), iUp)) : normalize(cross(vec3(1.0, 0.0, 0.0), iUp));
           vec3 north = cross(iUp, east);
@@ -201,7 +201,7 @@ export function createImpostorMaterial(atlas, fade) {
         varying vec3 vImpR, vImpU, vImpF, vPlantTint;`)
       .replace('#include <map_fragment>', `
         float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-        if (ign >= vPlantFade.y || ign < 1.0 - vPlantFade.x) discard;
+        if (ign < 1.0 - vPlantFade.x) discard;
         vec4 shot = texture2D(map, vAtlas);
         vec2 texel = vAtlas * vec2(textureSize(map, 0));
         float mip = max(0.0, 0.5 * log2(max(dot(dFdx(texel), dFdx(texel)), dot(dFdy(texel), dFdy(texel)))));

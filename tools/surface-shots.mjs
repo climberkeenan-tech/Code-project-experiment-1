@@ -9,6 +9,9 @@
  *   node tools/surface-shots.mjs <outDir> [--url http://localhost:5173/]
  *     [--views forest:18,forest:45:-25,mountain:30] [--size 1280x720]
  *     [--mobile] [--eval "js run before the first capture"]
+ *     [--run <seconds>] [--sprint]   the explorer runs forward first
+ *     [--herd <metres>]              the nearest herd grazes that far ahead
+ *     [--first]                      first-person view
  *
  * View syntax: site[:sunElevationDeg[:pitchDeg[:yawDeg[:eyeHeight]]]]
  * Sites: forest, meadow, shore, mountain, cliff, desert, ice, volcanic,
@@ -28,6 +31,8 @@ const url = opt('url', 'http://localhost:5173/');
 const views = opt('views', 'forest:20,forest:50:-30,meadow:35,mountain:30').split(',');
 const [width, height] = opt('size', '1280x720').split('x').map(Number);
 const mobile = args.includes('--mobile');
+const run = Number(opt('run', '0'));
+const herd = Number(opt('herd', '0'));
 mkdirSync(outDir, { recursive: true });
 
 const browser = await chromium.launch({
@@ -114,6 +119,8 @@ await page.evaluate(() => {
       this.planet = planet;
       this.dir = best;
       await (await import('/src/world/forest/PlantAssets.js')).getPlantAssets().load();
+      await (await import('/src/life/LifeAssets.js')).preload('people/explorer', 'people/clips',
+        ...['deer', 'horse', 'goat', 'sheep', 'camel', 'goose'].map((n) => `animals/${n}`));
       const { loadTerrainTextures } = await import('/src/world/terrain/TerrainTextures.js');
       const layers = await loadTerrainTextures(g.engine.renderer);
       console.log(`[shots] ${kind} on ${planet.descriptor.name} h01=${(h / planet.descriptor.relief).toFixed(2)} score=${bestScore.toFixed(2)} groundLayers=${layers}`);
@@ -160,6 +167,7 @@ await page.evaluate(() => {
         if (clear > room) { room = clear; best = p; }
       }
       a.position.copy(best);
+      a.velocity.set(0, 0, 0);
       this.step(2);
     },
 
@@ -170,6 +178,29 @@ await page.evaluate(() => {
       a.forward.copy(sun).applyAxisAngle(a.up, ((60 - yawDeg) * Math.PI) / 180);
       a.pitch = (pitchDeg * Math.PI) / 180;
       this.eye = eye;
+    },
+
+    /** Hold "forward" for a while; the camera ends up where running puts it. */
+    run(seconds, sprint) {
+      g.input.keys.add('KeyW');
+      if (sprint) g.input.keys.add('ShiftLeft');
+      for (let t = 0; t < seconds; t += 1 / 30) { g.input.update(); this.step(1); }
+      g.input.keys.clear();
+    },
+
+    /** Bring the nearest herd into view, grazing. */
+    herd(metres) {
+      const life = g.onfoot.scatter.wildlife;
+      const a = g.onfoot.avatar;
+      const centre = this.planet.group.position;
+      const h = life.herds[0];
+      if (!h) return;
+      console.log(`[shots] herd of ${h.members.length} ${h.kind}, others ${life.herds.slice(1).map((x) => x.kind)}`);
+      h.spec = { ...h.spec, shy: 1 };
+      h.home = a.position.clone().addScaledVector(a.forward, metres).sub(centre);
+      life._ground(h.home);
+      for (const m of h.members) { m.local.copy(life._near(h.home, 2 + h.members.length * h.spec.hip * 0.9)); m.dir.applyAxisAngle(a.up, Math.random() * 6); }
+      this.step(50);
     },
 
     /** Build every wanted terrain patch now instead of over many frames. */
@@ -227,16 +258,19 @@ for (const view of views) {
     currentSite = site;
     await page.evaluate((s) => window.__shots.sun(s), Number(sun));
     await page.evaluate(() => { window.__shots.step(3); window.__shots.enter(); });
+    if (args.includes('--first')) await page.evaluate(() => { window.__game.onfoot.firstPerson = true; });
     if (preEval) await page.evaluate(preEval);
   }
-  const data = await page.evaluate(([s, p, y, e]) => {
+  const data = await page.evaluate(([s, p, y, e, run, sprint, herd]) => {
     window.__shots.sun(s);
     window.__shots.look(p, y, e);
     window.__shots.settle();
     window.__shots.look(p, y, e);
-    window.__shots.step(1);
+    window.__shots.step(12, 1 / 15); // let the camera come to rest
+    if (herd) window.__shots.herd(herd);
+    if (run) window.__shots.run(run, sprint);
     return window.__shots.capture();
-  }, [Number(sun), Number(pitch), Number(yaw), Number(eye)]);
+  }, [Number(sun), Number(pitch), Number(yaw), Number(eye), run, args.includes('--sprint'), herd]);
   const file = join(outDir, `${view.replaceAll(':', '_')}.png`);
   writeFileSync(file, Buffer.from(data.split(',')[1], 'base64'));
   console.log(`saved ${file}`);

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { clamp, damp, lerp } from '../core/math/noise.js';
 import { SurfaceScatter } from './SurfaceScatter.js';
+import { Explorer } from './Explorer.js';
 
 /**
- * First-person, on-foot mode.
+ * On-foot mode, seen over the explorer's shoulder (V switches to first person).
  *
  * When the ship is landed and slow, the player can disembark: the ship parks,
  * this system spawns a walking avatar on the terrain, takes over the camera,
@@ -17,18 +18,29 @@ import { SurfaceScatter } from './SurfaceScatter.js';
  * (the chase camera early-returns while on foot), keeping the camera late.
  */
 
-const EYE_HEIGHT = 1.75;
-const WALK_SPEED = 17;
-const SPRINT_MULT = 1.9;
-const JUMP_SPEED = 11;
-const GRAVITY = 24;
-const SWIM_SPEED = 8; // water is slow going (playtest)
+const EYE_HEIGHT = 1.72;
+const RUN_SPEED = 5.6;
+const SPRINT_SPEED = 10.5;
+const SPEED_UP = 5; // 1/s: how quickly the body reaches its pace…
+const SLOW_DOWN = 8; // …and gives it up
+const AIR_CONTROL = 1.2;
+const JUMP_SPEED = 7.6;
+const GRAVITY = 19;
+const SWIM_SPEED = 4.5;
+const FLOAT_DEPTH = 1.35; // feet this far under the surface before swimming
 const AIR_SECONDS = 22; // how long you can hold your breath
 const AVATAR_RADIUS = 0.45; // for prop collision
-const YAW_RATE = 2.1; // rad/s at full look deflection
+const YAW_RATE = 2.4; // rad/s at full look deflection
 const PITCH_RATE = 1.8;
-const MINE_RANGE = 6.5;
-const BOARD_RANGE = 12;
+const MOUSE_TURN = 0.0023; // rad per pixel of captured mouse movement
+const MINE_RANGE = 3.4; // from the rock's side
+const BOARD_RANGE = 7; // from the hull
+
+// Shoulder camera.
+const BOOM = 3.7;
+const SHOULDER = 0.55;
+const PIVOT_HEIGHT = 1.58;
+const CAMERA_CLEARANCE = 0.3; // above the ground
 
 export class OnFootController {
   /** @param {import('../core/Game.js').Game} game */
@@ -43,7 +55,13 @@ export class OnFootController {
       pitch: 0,
       vVel: 0,
       grounded: false,
+      /** Speed along the ground, m/s. */
+      velocity: new THREE.Vector3(),
     };
+    this.explorer = new Explorer(game.engine.scene);
+    this.firstPerson = false;
+    this._boom = BOOM;
+    this._coyote = 0;
 
     this.planet = null;
     this.scatter = null;
@@ -126,7 +144,7 @@ export class OnFootController {
     // Interaction: recover dropped ore, mine a nearby rock, or board the ship.
     const near = this.scatter?.nearestRock(this.avatar.position, MINE_RANGE);
     const player = game.player;
-    const distToShip = this._tmp.copy(player.position).distanceTo(this.avatar.position);
+    const distToShip = this._tmp.copy(player.position).distanceTo(this.avatar.position) - player.radius;
 
     if (nearBag) {
       this._emitPrompt('Press E — Recover your ore');
@@ -141,7 +159,9 @@ export class OnFootController {
       this._emitPrompt('');
     }
 
+    if (game.input.consumeView()) this.firstPerson = !this.firstPerson;
     this._updateCamera(dt);
+    this._updateBody(dt);
   }
 
   /** Drain/refill breath; drowning drops the ore and puts you at the ship. */
@@ -193,11 +213,7 @@ export class OnFootController {
     }
 
     // Wake up back at the ship — no ships lost, just your dropped cargo.
-    a.position.copy(player.position);
-    a.up.copy(a.position).sub(planet.group.position).normalize();
-    const alt = planet.getAltitude(a.position);
-    a.position.addScaledVector(a.up, -alt + 0.05);
-    a.vVel = 0;
+    this._standByShip();
     this.air = 1;
     this.eyeUnder = false;
 
@@ -228,19 +244,8 @@ export class OnFootController {
     if (!planet) return;
 
     const a = this.avatar;
-    // Stand where the ship landed, snapped to the surface.
-    a.position.copy(player.position);
-    a.up.copy(a.position).sub(planet.group.position).normalize();
-    const alt = planet.getAltitude(a.position);
-    a.position.addScaledVector(a.up, -alt + 0.05);
-    // Face along the ship's nose, flattened into the tangent plane.
-    player.getForward(a.forward);
-    a.forward.addScaledVector(a.up, -a.forward.dot(a.up)).normalize();
-    a.pitch = 0;
-    a.vVel = 0;
-    a.grounded = true;
-
     this.planet = planet;
+    this._standByShip();
     // Keep the ore and wildlife that were already under the ship.
     this.scatter = game.approach?.adopt?.() ?? new SurfaceScatter(game, planet, a.position);
 
@@ -249,12 +254,49 @@ export class OnFootController {
     game.input.mode = 'foot';
     game.rebaseAnchor = a.position;
 
+    game.input.lockPointer(game.engine.renderer.domElement);
     game.events.emit('onfoot:entered', planet);
     game.audio?.playTone?.({ type: 'sine', freq: 320, freqEnd: 220, duration: 0.25, gain: 0.16 });
   }
 
+  /** Put the avatar on the ground beside the hull, facing along its nose. */
+  _standByShip() {
+    const { player } = this.game;
+    const { planet, avatar: a } = this;
+    const center = planet.group.position;
+    a.up.copy(player.position).sub(center).normalize();
+    player.getForward(a.forward);
+    a.forward.addScaledVector(a.up, -a.forward.dot(a.up)).normalize();
+    this._right.crossVectors(a.forward, a.up).normalize();
+    const beside = player.radius + 2.5;
+    // Prefer a side that is on dry land and not a cliff.
+    let best = -Infinity;
+    const here = planet.getAltitude(player.position);
+    for (const [r, f] of [[1, 0], [-1, 0], [0.7, 0.7], [-0.7, 0.7], [0, 1], [0, -1]]) {
+      this._tmp.copy(player.position).addScaledVector(this._right, r * beside).addScaledVector(a.forward, f * beside);
+      const d = this._look.copy(this._tmp).sub(center).normalize();
+      const h = planet.sampler.height(d.x, d.y, d.z);
+      const wet = planet.descriptor.hasOcean && h < 0.6;
+      const score = -(wet ? 100 : 0) - Math.abs(planet.getAltitude(this._tmp) - here);
+      if (score > best + 0.5) {
+        best = score;
+        a.position.copy(d).multiplyScalar(planet.radius + h + 0.02).add(center);
+      }
+    }
+    a.up.copy(a.position).sub(center).normalize();
+    a.forward.addScaledVector(a.up, -a.forward.dot(a.up)).normalize();
+    a.pitch = -0.08;
+    a.vVel = 0;
+    a.velocity.set(0, 0, 0);
+    a.grounded = true;
+    this._camRadius = null;
+    this.explorer.facing.copy(a.forward);
+  }
+
   _board() {
     const game = this.game;
+    this.explorer.hide();
+    game.input.releasePointer();
     this._active = false;
     game.mode = 'flight';
     game.input.mode = 'flight';
@@ -274,6 +316,12 @@ export class OnFootController {
     const id = rock.rarity.id;
     inv[id] = (inv[id] || 0) + 1;
     this.scatter.removeRock(rock);
+    // Turn to it and crouch.
+    this._tmp.copy(rock.localPos).add(this.planet.group.position).sub(this.avatar.position);
+    this._tmp.addScaledVector(this.avatar.up, -this._tmp.dot(this.avatar.up));
+    if (this._tmp.lengthSq() > 0.01) this.explorer.facing.copy(this._tmp).normalize();
+    this.avatar.velocity.set(0, 0, 0);
+    this.explorer.reachDown();
 
     // Rising chime pitched by rarity value so rare finds sound sweeter.
     const base = 500 + Math.min(rock.rarity.value, 500) * 1.2;
@@ -294,25 +342,23 @@ export class OnFootController {
     a.up.copy(a.position).sub(center).normalize();
 
     // Yaw: rotate forward around up; keep it tangent.
-    if (w.lookX) {
-      this._tmp.copy(a.forward).applyAxisAngle(a.up, -w.lookX * YAW_RATE * dt);
-      a.forward.copy(this._tmp);
-    }
+    const turn = w.lookX * YAW_RATE * dt + w.turnX * MOUSE_TURN;
+    if (turn) a.forward.applyAxisAngle(a.up, -turn);
     a.forward.addScaledVector(a.up, -a.forward.dot(a.up));
     if (a.forward.lengthSq() < 1e-6) a.forward.set(0, 0, -1); // degenerate guard
     a.forward.normalize();
 
     // Pitch (look up/down), clamped.
-    a.pitch = clamp(a.pitch - w.lookY * PITCH_RATE * dt, -1.35, 1.35);
+    a.pitch = clamp(a.pitch - w.lookY * PITCH_RATE * dt - w.turnY * MOUSE_TURN, -1.3, 1.2);
 
     // Right vector for strafing.
     this._right.crossVectors(a.forward, a.up).normalize();
 
-    // Swimming? (feet at/below the ocean surface)
+    // Swimming? (too deep to stand)
     const hasOcean = planet.descriptor.hasOcean;
     const seaLevel = planet.radius + 0.5;
     let radial = this._tmp.copy(a.position).sub(center).length();
-    this.swimming = hasOcean && radial <= seaLevel + 0.05;
+    this.swimming = hasOcean && radial <= seaLevel - FLOAT_DEPTH + (this.swimming ? 0.12 : 0);
 
     if (this.swimming) {
       // Swim along the LOOK direction — pitch down to dive, up to rise.
@@ -321,15 +367,17 @@ export class OnFootController {
         .addScaledVector(this._swim, w.moveZ)
         .addScaledVector(this._right, w.moveX * 0.7);
       if (this._move.lengthSq() > 1) this._move.normalize();
-      a.position.addScaledVector(this._move, SWIM_SPEED * dt);
+      a.velocity.lerp(this._move.multiplyScalar(SWIM_SPEED * (w.sprint ? 1.5 : 1)), damp(3, dt));
+      a.position.addScaledVector(a.velocity, dt);
       // Buoyancy: slow sink at rest, jump-key kicks toward the surface.
-      a.vVel += (-1.4 - a.vVel) * Math.min(1, dt * 2.2);
-      if (w.jump) a.vVel = 6;
+      a.vVel += (-0.5 - a.vVel) * Math.min(1, dt * 2.2);
+      if (w.jump) a.vVel = 3;
       a.position.addScaledVector(a.up, a.vVel * dt);
       // Can't swim above the surface.
       radial = this._tmp.copy(a.position).sub(center).length();
-      if (radial > seaLevel) {
-        a.position.addScaledVector(a.up, seaLevel - radial);
+      const floating = seaLevel - FLOAT_DEPTH;
+      if (radial > floating) {
+        a.position.addScaledVector(a.up, floating - radial);
         if (a.vVel > 0) a.vVel = 0;
       }
     } else {
@@ -338,8 +386,13 @@ export class OnFootController {
         .addScaledVector(a.forward, w.moveZ)
         .addScaledVector(this._right, w.moveX);
       if (this._move.lengthSq() > 1) this._move.normalize();
-      const speed = WALK_SPEED * (w.sprint ? SPRINT_MULT : 1);
-      a.position.addScaledVector(this._move, speed * dt);
+      // A half-pushed stick walks; full is a run; wading slows you down.
+      const wading = hasOcean ? clamp((seaLevel - radial) / FLOAT_DEPTH, 0, 1) : 0;
+      const pace = (w.sprint ? SPRINT_SPEED : RUN_SPEED) * (1 - wading * 0.55);
+      a.velocity.addScaledVector(a.up, -a.velocity.dot(a.up));
+      const rate = !a.grounded ? AIR_CONTROL : this._move.lengthSq() > 0.01 ? SPEED_UP : SLOW_DOWN;
+      a.velocity.lerp(this._move.multiplyScalar(pace), damp(rate, dt));
+      a.position.addScaledVector(a.velocity, dt);
 
       // Gravity along the radial.
       a.vVel -= GRAVITY * dt;
@@ -360,6 +413,8 @@ export class OnFootController {
         const rr = c.r + AVATAR_RADIUS;
         if (d < rr && d > 1e-4) {
           a.position.addScaledVector(this._push.divideScalar(d), rr - d);
+          const into = a.velocity.dot(this._push);
+          if (into < 0) a.velocity.addScaledVector(this._push, -into); // slide along it
           this._local2.copy(a.position).sub(center);
         }
       }
@@ -372,40 +427,137 @@ export class OnFootController {
     this._tmp.divideScalar(rNow);
     const groundH = planet.sampler.height(this._tmp.x, this._tmp.y, this._tmp.z);
     const surfaceR = planet.radius + groundH;
-    if (rNow <= surfaceR) {
+    // Going downhill the feet keep to the ground instead of skipping off it.
+    const follow = a.grounded && a.vVel <= 0 ? 0.35 : 0;
+    this._coyote = Math.max(0, this._coyote - dt);
+    if (rNow <= surfaceR + follow) {
+      const fall = a.vVel;
       a.position.addScaledVector(a.up, surfaceR - rNow);
+      if (!a.grounded && fall < -4 && !this.swimming) this._footfall(Math.min(1, -fall / 10));
       a.grounded = true;
       a.vVel = 0;
-      if (w.jump && !this.swimming) a.vVel = JUMP_SPEED;
+      this._coyote = 0.1;
     } else {
       a.grounded = false;
     }
+    if (w.jump && this._coyote > 0 && !this.swimming && !this._jumpHeld) {
+      a.vVel = JUMP_SPEED;
+      a.grounded = false;
+      this._coyote = 0;
+    }
+    this._jumpHeld = w.jump;
 
     // Head under? (drives breath + the underwater overlay)
     const eyeR = this._tmp.copy(a.position).sub(center).length() + EYE_HEIGHT;
     this.eyeUnder = this.swimming && hasOcean && eyeR < seaLevel - 0.1;
   }
 
+  /** A boot landing: a soft crunch, heavier the harder it lands. */
+  _footfall(weight) {
+    this.game.audio?.playNoise?.({
+      duration: 0.09 + weight * 0.08, gain: 0.05 + weight * 0.12,
+      filterFreq: 900 + Math.random() * 500 - weight * 300, filterEnd: 120, playbackRate: 0.7 + Math.random() * 0.25,
+    });
+  }
+
+  _updateBody(dt) {
+    const a = this.avatar;
+    this.explorer.update(dt, {
+      position: a.position, up: a.up, velocity: a.velocity, look: a.forward,
+      grounded: a.grounded || this._coyote > 0, swimming: this.swimming, visible: !this.firstPerson,
+    });
+    if (this.explorer.stepped && !this.swimming) this._footfall(a.velocity.length() / 16);
+  }
+
   _updateCamera(dt) {
     const cam = this.game.engine.camera;
     const a = this.avatar;
-
-    // Eye above the feet.
-    this._eye.copy(a.position).addScaledVector(a.up, EYE_HEIGHT);
-
-    // Look direction = forward pitched around the right axis.
+    const center = this.planet.group.position;
+    this._right.crossVectors(a.forward, a.up).normalize();
     this._look.copy(a.forward).applyAxisAngle(this._right, a.pitch).normalize();
-    this._lookTarget.copy(this._eye).add(this._look);
+
+    // The camera rides over bumps smoothly while the feet follow every one.
+    const feet = this._tmp.copy(a.position).sub(center).length();
+    this._camRadius = this._camRadius === null ? feet : lerp(this._camRadius, feet, damp(a.grounded ? 12 : 25, dt));
+    const lift = this._camRadius - feet;
+
+    if (this.firstPerson) {
+      this._eye.copy(a.position).addScaledVector(a.up, EYE_HEIGHT + lift);
+    } else {
+      const pivot = this._push.copy(a.position).addScaledVector(a.up, PIVOT_HEIGHT + lift);
+      const shoulder = SHOULDER * clamp(this._boom / BOOM, 0.35, 1);
+      pivot.addScaledVector(this._right, shoulder);
+      const clear = this._clearBoom(pivot);
+      // Snap in so nothing ever blocks the view; drift back out.
+      this._boom = clear < this._boom ? clear : lerp(this._boom, clear, damp(4, dt));
+      this._eye.copy(pivot).addScaledVector(this._look, -this._boom);
+      this._liftAboveGround(this._eye);
+    }
 
     cam.position.copy(this._eye);
     cam.up.copy(a.up);
-    cam.lookAt(this._lookTarget);
+    cam.lookAt(this._lookTarget.copy(this._eye).add(this._look));
 
-    // A grounded, human FOV that's a touch tighter than the flight cam.
-    const targetFov = 72;
-    if (Math.abs(cam.fov - targetFov) > 0.1) {
-      cam.fov = lerp(cam.fov, targetFov, damp(6, dt));
+    const rush = clamp((a.velocity.length() - RUN_SPEED) / (SPRINT_SPEED - RUN_SPEED), 0, 1);
+    const targetFov = (this.firstPerson ? 70 : 58) + rush * 7;
+    if (Math.abs(cam.fov - targetFov) > 0.05) {
+      cam.fov = lerp(cam.fov, targetFov, damp(5, dt));
       cam.updateProjectionMatrix();
+    }
+  }
+
+  /** How far back from `pivot` the camera can go before a trunk, rock or hull. */
+  _clearBoom(pivot) {
+    const a = this.avatar;
+    const center = this.planet.group.position;
+    let reach = BOOM;
+    const back = this._swim.copy(this._look).negate();
+    const flat = Math.hypot(back.dot(a.forward), back.dot(this._right));
+    const block = (at, r, height) => {
+      // Crossing of the boom with an upright cylinder, seen from above.
+      const off = this._local2.subVectors(at, pivot);
+      const rise = off.dot(a.up);
+      off.addScaledVector(a.up, -rise);
+      const along = (off.dot(back)) / Math.max(flat, 1e-3);
+      if (along < 0 || along > reach * flat + r) return;
+      const miss2 = off.lengthSq() - along * along;
+      if (miss2 > r * r) return;
+      const hit = (along - Math.sqrt(r * r - miss2)) / Math.max(flat, 1e-3);
+      if (hit <= 0.2 || hit > reach) return;
+      if (back.dot(a.up) * hit > rise + height) return; // passes over the top
+      reach = hit;
+    };
+    for (const list of [this.scatter?.colliders, this.game.vegetation?.colliders]) {
+      for (const c of list ?? []) {
+        if (c.dead) continue;
+        this._tmp.copy(c.local).add(center);
+        if (this._tmp.distanceToSquared(pivot) > 120) continue;
+        block(this._tmp, c.r + 0.25, c.r > 0.7 ? c.r * 1.3 : 12);
+      }
+    }
+    const ship = this.game.player;
+    const d = this._tmp.subVectors(ship.position, pivot);
+    const along = d.dot(back);
+    if (along > 0) {
+      const miss2 = d.lengthSq() - along * along;
+      const r = ship.radius * 0.8;
+      if (miss2 < r * r && d.lengthSq() > r * r) reach = Math.min(reach, Math.max(0.6, along - Math.sqrt(r * r - miss2)));
+    }
+    return Math.max(0.6, reach);
+  }
+
+  _liftAboveGround(point) {
+    const { planet } = this;
+    const out = this._tmp.copy(point).sub(planet.group.position);
+    const r = out.length();
+    out.divideScalar(r);
+    const ground = planet.radius + planet.sampler.height(out.x, out.y, out.z) + CAMERA_CLEARANCE;
+    if (r < ground) point.addScaledVector(out, ground - r);
+    // At the surface the camera stays clearly above it or clearly below.
+    if (planet.descriptor.hasOcean && !this.eyeUnder) {
+      const sea = planet.radius + 0.5 + 0.35;
+      const now = Math.max(r, ground);
+      if (now < sea) point.addScaledVector(out, sea - now);
     }
   }
 

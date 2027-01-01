@@ -22,7 +22,7 @@ import { ScatterLayer } from './ScatterLayer.js';
 /** Distances in metres, and blade counts. */
 const TIERS = {
   desktop: {
-    tree: [46, 60, 140, 175, 950], cover: 58, coverShade: 26, props: 150, litter: 42,
+    tree: [46, 53, 145, 154, 950], cover: 58, coverShade: 26, props: 150, litter: 42,
     grass: [
       { tile: 6, pitch: 1, blades: 150, segments: 3, width: 0.013, fade: [0, 0, 9, 15] },
       { tile: 12, pitch: 2, blades: 250, segments: 2, width: 0.022, fade: [8, 14, 32, 44] },
@@ -30,7 +30,7 @@ const TIERS = {
     ],
   },
   mobile: {
-    tree: [26, 34, 85, 105, 520], cover: 32, coverShade: 14, props: 90, litter: 22,
+    tree: [26, 31, 85, 92, 520], cover: 32, coverShade: 14, props: 90, litter: 22,
     grass: [
       { tile: 6, pitch: 1, blades: 56, segments: 2, width: 0.017, fade: [0, 0, 7, 11] },
       { tile: 12, pitch: 2, blades: 64, segments: 1, width: 0.038, fade: [6, 10, 24, 34] },
@@ -111,6 +111,10 @@ function buildKit(engine) {
   const sheets = Object.fromEntries(['fir', 'leaf', 'weeds', 'fern', 'bark_fir', 'bark_leaf']
     .map((name) => [name, assets.sheet(name)]));
   const [r0, r0e, r1, r1e, r2] = tier.tree;
+  // Each level is fully in before the one it replaces starts to go, so the
+  // sky never shows through a tree that is changing over.
+  const r0m = (r0 + r0e) / 2;
+  const r1m = (r1 + r1e) / 2;
   const TINT = { fir: [1.0, 1.12, 0.82], leaf: [0.52, 0.66, 0.34], bark_fir: [0.95, 0.9, 0.86], bark_leaf: [0.9, 0.88, 0.84] };
 
   const part = (geometry, sheetName, kind, fade, extra = {}) => {
@@ -148,8 +152,8 @@ function buildKit(engine) {
       }
       return { geo, parts };
     };
-    const near = level(0, [0, 0, r0, r0e]);
-    const far = level(1, [r0, r0e, r1, r1e]);
+    const near = level(0, [0, 0, r0m, r0e]);
+    const far = level(1, [r0, r0m, r1m, r1e]);
     const shots = [{ geometry: near.geo.bark, map: sheets[barkSheet].map, tint: TINT[barkSheet] }];
     if (near.geo.leaf) shots.push({ geometry: near.geo.leaf, map: sheets[leafSheet].map, tint: TINT[leafSheet], cut: true });
     return { ...t, near: near.parts, far: far.parts, shot: { parts: shots, height: t.height } };
@@ -157,7 +161,7 @@ function buildKit(engine) {
   const present = trees.filter(Boolean);
   const atlas = present.length ? bakeImpostors(engine.renderer, present.map((t) => t.shot)) : null;
   present.forEach((t, row) => { t.row = row; t.cardSize = atlas.sizes[row]; });
-  const impostor = atlas && [{ geometry: impostorGeometry(), material: createImpostorMaterial(atlas, [r1, r1e, r2 * 0.86, r2]) }];
+  const impostor = atlas && [{ geometry: impostorGeometry(), material: createImpostorMaterial(atlas, [r1, r1m, r2 * 0.86, r2]) }];
 
   const coverFade = [0, 0, tier.cover * 0.72, tier.cover];
   const cover = {};
@@ -503,7 +507,7 @@ class PlanetVegetation {
       firsts[name] = variants.length;
       variants.push(...kit.props[name].map((p) => p.parts));
     }
-    const SIZE = { rocks: [0.35, 1.5], stones: [0.18, 0.7], boulder: [0.5, 1.9], moonrock: [0.35, 2.6], moonrock2: [0.3, 2.0], log: [0.9, 1.5], stick: [0.6, 1.5], stump: [0.8, 1.3], quiver: [2.2, 4.4], snag: [1.6, 3.2] };
+    const SIZE = { rocks: [0.35, 1.5], stones: [0.18, 0.7], boulder: [0.5, 1.9], moonrock: [0.3, 3.4], moonrock2: [0.25, 2.6], log: [0.9, 1.5], stick: [0.6, 1.5], stump: [0.8, 1.3], quiver: [2.2, 4.4], snag: [1.6, 3.2] };
     const dark = this.planet.descriptor.archetype === 'volcanic' ? 0.32 : 1;
     const n = 8;
     return this._layer('props', {
@@ -538,7 +542,8 @@ class PlanetVegetation {
             _q.setFromUnitVectors(UP, upright);
             _spin.setFromAxisAngle(upright, yaw);
             _q.premultiply(_spin);
-            const fit = standing ? s / extent.y : s;
+            // Lunar samples were scanned at hand size, so those give a width.
+            const fit = standing ? s / extent.y : name.startsWith('moonrock') ? s / Math.max(extent.x, extent.z) : s;
             const sink = standing ? 0.08 : extent.y * fit * (name === 'stick' ? 0.06 : wood ? 0.14 : 0.24);
             _pos.addScaledVector(upright, -sink);
             _m.compose(_pos, _q, _scale.setScalar(fit));
