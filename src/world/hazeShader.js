@@ -69,7 +69,9 @@ export function applyAtmosphericHaze(material, uniforms) {
       .replace(
         '#include <dithering_fragment>',
         `{
-          float hazeDist = distance(vHazeWorldPos, cameraPosition);
+          // Only the part of the way that runs through air counts: without the
+          // limit, far planets drown in their own haze.
+          float hazeDist = min(distance(vHazeWorldPos, cameraPosition), 12000.0);
           float haze = 1.0 - exp(-hazeDist * uHazeDensity);
           // Day factor at the fragment: haze glows on the day side, goes
           // dark across the terminator, with a warm band in between.

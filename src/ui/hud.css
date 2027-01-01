@@ -679,6 +679,12 @@
 /* Hide bulky panels on very small screens in portrait */
 @media (max-height: 420px) {
   .hud-flight { bottom: calc(70px + var(--safe-b)); }
+  /* Phones held sideways: keep speech low and narrow, between the thumbs. */
+  .hud-talk { bottom: calc(14px + var(--safe-b)); width: min(430px, calc(100vw - 340px)); padding: 7px 14px 9px; }
+  .hud-talk b { font-size: 12px; }
+  .hud-talk i { font-size: 11px; }
+  .hud-talk p { margin-top: 2px; font-size: 13.5px; line-height: 1.32; }
+  .hud-prompt { bottom: calc(96px + var(--safe-b)); }
 }
 
 /* ---------- outpost exchange (shop) ---------- */

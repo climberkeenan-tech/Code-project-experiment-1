@@ -4,7 +4,7 @@ import { Game } from './core/Game.js';
 import { PLAYER_SPAWN, SUN_POSITION } from './world/constants.js';
 import { PlayerShip } from './ship/PlayerShip.js';
 import { PLAYER_SHIP_BY_ID } from './ship/ShipFactory.js';
-import { loadModelShips, onModelLoaded } from './ship/ModelShips.js';
+import { loadModelShips, onModelLoaded, setShipEnvironment } from './ship/ModelShips.js';
 import { EnemyManager } from './ai/EnemyManager.js';
 import { EncounterDirector } from './ai/EncounterDirector.js';
 import { ApexHunter } from './ai/ApexHunter.js';
@@ -22,7 +22,7 @@ import { ChaseCamera } from './camera/ChaseCamera.js';
 import { Sun } from './environment/Sun.js';
 import { Starfield } from './environment/Starfield.js';
 import { Nebulas } from './environment/Nebulas.js';
-import { createSpaceEnvironment } from './environment/SpaceEnvMap.js';
+import { createShipEnvironment, createSpaceEnvironment } from './environment/SpaceEnvMap.js';
 import { Universe } from './world/Universe.js';
 import { generateUniverse } from './world/UniverseGenerator.js';
 import { OnFootController } from './onfoot/OnFootController.js';
@@ -60,6 +60,7 @@ const scene = game.engine.scene;
 // Prefiltered environment for PBR reflections (highlight aligned with sun).
 const sunward = SUN_POSITION.clone().sub(PLAYER_SPAWN).normalize();
 scene.environment = createSpaceEnvironment(game.engine.renderer, sunward);
+setShipEnvironment(createShipEnvironment(game.engine.renderer, sunward));
 
 // --- Simulation systems ---
 const player = new PlayerShip(game);

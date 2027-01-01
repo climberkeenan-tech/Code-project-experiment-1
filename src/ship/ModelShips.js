@@ -168,6 +168,13 @@ export function getModelProto(id) {
   return protos[id] ?? null;
 }
 
+let shipEnvironment = null;
+
+/** What hulls reflect; set before the models load. */
+export function setShipEnvironment(texture) {
+  shipEnvironment = texture;
+}
+
 /**
  * Enemy variant of a model: the SAME geometry and NATURAL colours as the
  * player's hull — no red repaint. Hostiles are told apart by the HUD target
@@ -279,13 +286,12 @@ function normalize(obj, spec) {
     if (!child.isMesh) return;
     child.castShadow = true;
     child.receiveShadow = true;
-    // FBX materials arrive as Phong; keep them (they carry the baked
-    // textures) but make sure they play nice with the HDR pipeline.
     const mats = Array.isArray(child.material) ? child.material : [child.material];
     for (const m of mats) {
       if (!m) continue;
       m.side = THREE.FrontSide;
-      if ('shininess' in m) m.shininess = Math.min(m.shininess ?? 30, 60);
+      m.envMap = shipEnvironment;
+      m.envMapIntensity = 1;
     }
   });
 

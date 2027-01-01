@@ -82,3 +82,43 @@ export function createSpaceEnvironment(renderer, sunDirection) {
 
   return envMap;
 }
+
+/**
+ * What ship hulls reflect. Space is too empty to light a hull turned away from
+ * the sun, so ships carry their own soft surroundings: a broad cool glow
+ * overhead, a warm one on the sun's side, and a thin bright strip at each
+ * flank that runs along edges as the ship turns.
+ */
+export function createShipEnvironment(renderer, sunDirection) {
+  const scene = new THREE.Scene();
+  const sky = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: { uSun: { value: sunDirection.clone().normalize() } },
+    vertexShader: `varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      varying vec3 vDir;
+      uniform vec3 uSun;
+      void main() {
+        vec3 d = normalize(vDir);
+        vec3 c = mix(vec3(0.035, 0.038, 0.05), vec3(0.16, 0.2, 0.27), smoothstep(-0.5, 0.9, d.y));
+        float s = max(dot(d, uSun), 0.0);
+        c += vec3(1.0, 0.82, 0.6) * (0.25 * s * s + 9.0 * pow(s, 220.0));
+        // Overhead panel and the two flank strips.
+        c += vec3(0.75, 0.9, 1.1) * 0.9 * smoothstep(0.86, 0.95, d.y);
+        float strip = smoothstep(0.11, 0.05, abs(d.y - 0.22));
+        c += vec3(0.55, 0.8, 1.1) * 0.8 * strip * smoothstep(0.35, 0.8, abs(d.x));
+        c += vec3(0.9, 0.55, 0.35) * 0.3 * strip * smoothstep(0.6, 0.95, abs(d.z));
+        gl_FragColor = vec4(c, 1.0);
+      }
+    `,
+  });
+  const geometry = new THREE.SphereGeometry(50, 48, 32);
+  scene.add(new THREE.Mesh(geometry, sky));
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envMap = pmrem.fromScene(scene, 0.01).texture;
+  geometry.dispose();
+  sky.dispose();
+  pmrem.dispose();
+  return envMap;
+}
