@@ -338,11 +338,11 @@ export class HUD {
     game.events.on('dialogue:end', endTalk);
     game.events.on('onfoot:left', endTalk);
     game.events.on('landing:hint', (text) => {
-      this.refs.landHint.textContent = text;
+      this.refs.landHint.textContent = this._forTouch(text);
       this.refs.landHint.classList.toggle('visible', text.length > 0);
     });
     game.events.on('player:autolanded', (planet) => {
-      this.showBanner('Touchdown', `${planet.descriptor.name} — press E to disembark`, 2.5);
+      this.showBanner('Touchdown', this.game.input.touchActive ? `${planet.descriptor.name} · tap EXIT to step out` : `${planet.descriptor.name} · press E to step out`, 2.5);
     });
     game.events.on('warp:dropped', ({ reason, planet }) => {
       if (reason === 'arrival' && planet) {
@@ -435,11 +435,16 @@ export class HUD {
     this.refs.alert.classList.toggle('active', text.length > 0);
   }
 
+  /** Without "Press E — " for players who have a button for it instead. */
+  _forTouch(text) {
+    return this.game.input.touchActive ? text.replace(/^Press \w — /, '') : text;
+  }
+
   /** Show/hide the contextual interaction prompt (empty string hides). */
   setPrompt(text) {
     if (this._last.promptText === text) return;
     this._last.promptText = text;
-    this.refs.prompt.textContent = text;
+    this.refs.prompt.textContent = this._forTouch(text);
     this.refs.prompt.classList.toggle('visible', text.length > 0);
   }
 

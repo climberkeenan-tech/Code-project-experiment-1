@@ -79,9 +79,10 @@ export class LandingSystem {
     }
 
     // Landing hint on its own HUD line (never fights the on-foot prompt).
-    const hint = this.active ? 'AUTO-LAND ENGAGED — L to cancel'
+    const touch = game.input.touchActive;
+    const hint = this.active ? `Landing — ${touch ? 'LAND' : 'L'} to cancel`
       : this.eligible ? 'Press L — Auto-Land'
-        : this.blockedBySize ? 'FLAGSHIP TOO LARGE TO LAND — switch ships (T → Ships)' : '';
+        : this.blockedBySize ? `This ship is too big to land. Switch in ${touch ? 'TRADE' : 'T'} → Ships` : '';
     if (hint !== this._hint) {
       this._hint = hint;
       game.events.emit('landing:hint', hint);

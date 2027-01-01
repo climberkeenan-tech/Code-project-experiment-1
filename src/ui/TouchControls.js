@@ -8,8 +8,12 @@
  *  - Both sticks spring back to neutral on release.
  *
  * The layer stays hidden until the first touch, so desktop players never
- * see phantom buttons.
+ * see phantom buttons. Only buttons that would do something right now are
+ * shown: the class names set in `update` say what the moment allows.
  */
+/** What the round button says for what the prompt offers. */
+const USE_LABELS = { Disembark: 'Exit', Keep: 'Talk', Browse: 'Shop', Hand: 'Give', Recover: 'Take' };
+
 export class TouchControls {
   /** @param {import('../core/Game.js').Game} game */
   constructor(game) {
@@ -34,8 +38,14 @@ export class TouchControls {
       <button class="touch-btn focus" data-btn="focus">Focus</button>
       <button class="touch-btn interact" data-btn="interact">Use</button>
       <button class="touch-btn jump" data-btn="jump">Jump</button>
+      <button class="touch-btn torch" data-btn="torch">Light</button>
+      <button class="touch-btn view" data-btn="view">View</button>
     `;
     root.appendChild(this.layer);
+
+    this._use = this.layer.querySelector('[data-btn="interact"]');
+    this._prompt = '';
+    game.events.on('onfoot:prompt', (text) => { this._prompt = text; });
 
     // Switch the touch layer between flight and on-foot button sets.
     game.events.on('onfoot:entered', () => this.layer.classList.add('foot'));
@@ -66,7 +76,9 @@ export class TouchControls {
     window.addEventListener(
       'pointerdown',
       (e) => {
-        if (e.pointerType === 'touch') this.layer.classList.add('enabled');
+        if (e.pointerType !== 'touch') return;
+        this.layer.classList.add('enabled');
+        root.classList.add('touch');
       },
       { once: false },
     );
@@ -101,7 +113,7 @@ export class TouchControls {
       ['interact', 'interactQueued'], ['counter', 'counterQueued'],
       ['warp', 'warpQueued'], ['navcycle', 'warpCycleQueued'],
       ['land', 'landQueued'], ['fleet', 'fleetQueued'],
-      ['focus', 'fleetFocusQueued'],
+      ['focus', 'fleetFocusQueued'], ['torch', 'torchQueued'], ['view', 'viewQueued'],
     ]) {
       const btn = this.layer.querySelector(`[data-btn="${name}"]`);
       btn.addEventListener('pointerdown', (e) => {
@@ -114,6 +126,22 @@ export class TouchControls {
       btn.addEventListener('pointercancel', release);
       btn.addEventListener('contextmenu', (ev) => ev.preventDefault());
     }
+  }
+
+  update() {
+    const { game, layer } = this;
+    if (!layer.classList.contains('enabled')) return;
+    const ctx = game.universe?.playerContext ?? {};
+    const show = (name, on) => layer.classList.toggle(name, !!on);
+    const verb = this._prompt.split('— ')[1]?.split(' ')[0];
+    show('can-use', verb);
+    const label = USE_LABELS[verb] ?? verb ?? 'Use';
+    if (this._use.textContent !== label) this._use.textContent = label;
+    show('in-space', !ctx.inAtmosphere && !ctx.grounded);
+    show('can-land', game.landing?.eligible || game.landing?.active);
+    show('has-hangar', game.fleet?.hangar > 0);
+    show('has-wing', game.fleet?.escorts.length);
+    show('in-danger', game.enemies?.enemies.some((e) => e.position.distanceToSquared(game.player.position) < 4000 ** 2));
   }
 
   _stickDown(name, e) {

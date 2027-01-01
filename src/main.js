@@ -118,7 +118,7 @@ game.addSystem('apex', apex);
 // --- The enemy HUB: the Obsidian Leviathan fortress + its endless garrison ---
 game.leviathan = game.addSystem('leviathan', new Leviathan(game));
 
-// --- Escalation: every kill calls in two replacements; warp out to escape ---
+// --- Escalation: shooting raiders brings in their friends, a limited number of them ---
 const reinforcements = new Reinforcements(game);
 game.reinforcements = reinforcements;
 game.addSystem('reinforcements', reinforcements);
@@ -182,7 +182,7 @@ game.addSystem('radar', new Radar(game, hud.refs.radar));
 game.addSystem('targets', new TargetOverlay(game));
 game.addSystem('shop', new Shop(game));
 
-new TouchControls(game);
+game.addSystem('touch', new TouchControls(game));
 new Screens(game);
 
 // Suspend audio while the tab is hidden (rendering stops automatically).

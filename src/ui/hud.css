@@ -583,42 +583,51 @@
 }
 .touch-btn.counter:active, .touch-btn.counter.held { background: rgba(255, 180, 84, 0.2); }
 
-.touch-btn.warp, .touch-btn.navcycle, .touch-btn.land {
-  width: 56px; height: 56px; font-size: 9px;
-  color: var(--hud-accent);
-  left: calc(12px + var(--safe-l));
+.touch-btn.warp, .touch-btn.navcycle, .touch-btn.land, .touch-btn.fleet,
+.touch-btn.focus, .touch-btn.torch, .touch-btn.view {
+  display: none;
+  width: 56px; height: 56px; font-size: 9.5px; letter-spacing: 0.1em;
+  left: calc(122px + var(--safe-l));
+  bottom: calc(14px + var(--safe-b));
 }
-.touch-btn.warp { bottom: calc(150px + var(--safe-b)); }
-.touch-btn.navcycle { bottom: calc(214px + var(--safe-b)); }
-.touch-btn.land {
-  bottom: calc(278px + var(--safe-b));
-  color: #8fe1b0;
-  border-color: rgba(143, 225, 176, 0.4);
-}
-.touch-btn.fleet {
-  width: 56px; height: 56px; font-size: 9px;
-  left: calc(12px + var(--safe-l));
-  bottom: calc(342px + var(--safe-b));
-  color: var(--hud-accent);
-}
-.touch-btn.fleet:active, .touch-btn.fleet.held { background: rgba(134, 231, 255, 0.2); }
-.touch-btn.focus {
-  width: 56px; height: 56px; font-size: 9px;
-  left: calc(12px + var(--safe-l));
-  bottom: calc(406px + var(--safe-b));
-  color: var(--hud-warn);
-  border-color: rgba(255, 180, 84, 0.4);
-}
-.touch-btn.focus:active, .touch-btn.focus.held { background: rgba(255, 180, 84, 0.2); }
-.touch-btn.warp:active, .touch-btn.warp.held,
-.touch-btn.navcycle:active, .touch-btn.navcycle.held { background: rgba(134, 231, 255, 0.2); }
-.touch-btn.land:active, .touch-btn.land.held { background: rgba(143, 225, 176, 0.2); }
+.touch-btn.navcycle, .touch-btn.view, .touch-btn.focus { left: calc(186px + var(--safe-l)); }
+.touch-btn.fleet, .touch-btn.focus { bottom: calc(78px + var(--safe-b)); }
+.touch-btn.land { color: #8fe1b0; border-color: rgba(143, 225, 176, 0.4); }
+.touch-btn.focus { color: var(--hud-warn); border-color: rgba(255, 180, 84, 0.4); }
+.touch-btn.land:active { background: rgba(143, 225, 176, 0.2); }
 
-/* On-foot buttons: hidden in flight, shown when the layer is in foot mode. */
+/* Only what the moment allows (classes set by TouchControls.update). */
+.touch-btn.counter { display: none; }
+.in-space:not(.foot) .warp, .in-space:not(.foot) .navcycle,
+.can-land:not(.foot) .land,
+.has-hangar:not(.foot) .fleet, .has-wing:not(.foot) .focus,
+.in-danger:not(.foot) .counter,
+.touch-layer.foot .torch, .touch-layer.foot .view { display: flex; }
+.in-space.can-land .land { left: calc(250px + var(--safe-l)); }
+
+/* The gauges sit between the two groups of buttons. */
+.touch .hud-meters { left: calc(262px + var(--safe-l)); right: calc(314px + var(--safe-r)); width: auto; transform: none; }
+.touch .hud-toasts { top: calc(132px + var(--safe-t)); }
+@media (orientation: landscape) and (max-height: 520px) {
+  .touch .hud-talk { bottom: calc(100px + var(--safe-b)); width: min(430px, calc(100vw - 470px)); }
+  .touch .hud-prompt { bottom: calc(70px + var(--safe-b)); }
+  .touch .on-foot .hud-prompt { bottom: calc(24px + var(--safe-b)); }
+}
+@media (orientation: portrait) {
+  .touch .hud-talk { bottom: calc(266px + var(--safe-b)); }
+  .touch .hud-prompt { bottom: calc(220px + var(--safe-b)); }
+  .touch .hud-warp { top: calc(190px + var(--safe-t)); }
+  .touch-btn.boost, .touch-btn.jump { right: calc(150px + var(--safe-r)) !important; bottom: calc(132px + var(--safe-b)) !important; }
+  .touch-btn.warp, .touch-btn.navcycle, .touch-btn.land, .touch-btn.torch, .touch-btn.view { left: calc(12px + var(--safe-l)); bottom: calc(150px + var(--safe-b)); }
+  .touch-btn.navcycle, .touch-btn.view { left: calc(76px + var(--safe-l)); }
+  .in-space.can-land .land { left: calc(140px + var(--safe-l)); }
+  .touch-btn.fleet, .touch-btn.focus { left: calc(12px + var(--safe-l)); bottom: calc(214px + var(--safe-b)); }
+  .touch-btn.focus { left: calc(76px + var(--safe-l)); }
+  .touch .hud-meters { left: calc(12px + var(--safe-l)); right: calc(12px + var(--safe-r)); bottom: calc(290px + var(--safe-b)); }
+}
+
+/* Using things: on foot always, in the ship while there is something to do. */
 .touch-btn.interact, .touch-btn.jump { display: none; }
-.touch-layer.foot .counter, .touch-layer.foot .warp,
-.touch-layer.foot .navcycle, .touch-layer.foot .land,
-.touch-layer.foot .fleet, .touch-layer.foot .focus { display: none; }
 .touch-btn.interact {
   right: calc(146px + var(--safe-r));
   bottom: calc(46px + var(--safe-b));
@@ -633,7 +642,9 @@
   bottom: calc(30px + var(--safe-b));
 }
 .touch-layer.foot .fire, .touch-layer.foot .boost { display: none; }
-.touch-layer.foot .interact, .touch-layer.foot .jump { display: flex; }
+.touch-layer.can-use .fire { display: none; }
+.touch-layer.foot .interact, .touch-layer.foot .jump, .touch-layer.can-use .interact { display: flex; }
+.touch-layer.foot:not(.can-use) .interact { opacity: 0.35; }
 
 /* ---------- screens (start / death) ---------- */
 

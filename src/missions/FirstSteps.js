@@ -19,9 +19,9 @@ const STEPS = [
     touch: 'Follow the gold marker down, then tap LAND',
     done: (g) => g.mode === 'onfoot' || g.universe.playerContext.grounded,
   },
-  { title: 'Step outside', keys: 'Press E', touch: 'Tap USE', done: (g) => g.mode === 'onfoot' },
-  { title: 'Talk to someone in town', keys: 'Walk up to anyone and press E', touch: 'Walk up to anyone and tap USE', event: 'dialogue:line' },
-  { title: 'Mine ore', keys: 'Glowing rocks lie outside the town. Press E at one', touch: 'Glowing rocks lie outside the town. Tap USE at one', event: 'onfoot:mined', times: 3 },
+  { title: 'Step outside', keys: 'Press E', touch: 'Tap EXIT', done: (g) => g.mode === 'onfoot' },
+  { title: 'Talk to someone in town', keys: 'Walk up to anyone and press E', touch: 'Walk up to anyone and tap TALK', event: 'dialogue:line' },
+  { title: 'Mine ore', keys: 'Glowing rocks lie outside the town. Press E at one', touch: 'Glowing rocks lie outside the town. Tap MINE at one', event: 'onfoot:mined', times: 3 },
   { title: 'Sell your ore', keys: 'Talk to a trader, or press T for the Exchange', touch: 'Talk to a trader, or tap TRADE', event: 'ore:sold' },
   { title: 'Win a bounty', keys: 'Back in space: press T, open Missions, start one', touch: 'Back in space: tap TRADE, open Missions, start one', event: 'mission:completed' },
 ];

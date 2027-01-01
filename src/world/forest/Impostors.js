@@ -198,6 +198,7 @@ export function createImpostorMaterial(atlas, fade) {
       .replace('#include <common>', `#include <common>
         uniform sampler2D uNormalAtlas;
         varying vec2 vPlantFade, vAtlas;
+        uniform float uSnow, uRows;
         varying vec3 vImpR, vImpU, vImpF, vPlantTint;`)
       .replace('#include <map_fragment>', `
         float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -209,7 +210,12 @@ export function createImpostorMaterial(atlas, fade) {
       .replace('#include <normal_fragment_begin>', `
         vec3 nA = texture2D(uNormalAtlas, vAtlas).rgb * 2.0 - 1.0;
         vec3 normal = normalize((viewMatrix * vec4(vImpR * nA.x + vImpU * nA.y + vImpF * nA.z, 0.0)).xyz);
-        vec3 nonPerturbedNormal = normal;`);
+        vec3 nonPerturbedNormal = normal;
+        if (uSnow > 0.0) {
+          vec2 q = vAtlas * vec2(4.0, uRows);
+          float clump = sin(q.x * 31.0 + q.y * 17.0) * sin(q.y * 43.0 - q.x * 12.0) + 0.5 * sin(q.x * 70.0 - q.y * 50.0) * sin(q.y * 88.0);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.67, 0.74), smoothstep(0.36, 0.86, nA.y + clump * 0.4) * uSnow * 0.75);
+        }`);
   };
   material.customProgramCacheKey = () => 'plant-impostor';
   return material;

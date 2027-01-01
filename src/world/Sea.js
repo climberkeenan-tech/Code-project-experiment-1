@@ -168,7 +168,10 @@ const LAVA = /* glsl */ `{
   vec4 mid = seaSample(vSeaPos.yzx, seaDx.yzx, seaDy.yzx, seaW.yzx, 88.0, warp + vec2(t * 0.0012, t * 0.0008), s2);
   vec4 near = seaSample(vSeaPos, seaDx, seaDy, seaW, 17.0, warp * 2.0 + (mid.rg - 0.5) * 0.35 + vec2(t * 0.002, 0.0), s1);
   s2 = s2.zxy;
-  float seam = max(smoothstep(0.30, 0.0, mid.a), smoothstep(0.16, 0.0, near.a) * 0.7);
+  // Seams thinner than a pixel would only sparkle; leave their average glow.
+  float foot = max(length(seaDx), length(seaDy));
+  float seam = max(mix(smoothstep(0.30, 0.0, mid.a), 0.42, smoothstep(0.5, 4.5, foot)),
+    mix(smoothstep(0.16, 0.0, near.a) * 0.7, 0.12, smoothstep(0.08, 0.4, foot)));
   float pool = smoothstep(0.60, 0.78, wide.b * 0.6 + mid.b * 0.4);
   float heat = clamp(max(seam * seam, pool) * (0.75 + 0.25 * sin(t * 0.6 + mid.b * 20.0)), 0.0, 1.0);
   // Molten edges where the sea meets the shore; an even glow from far away.

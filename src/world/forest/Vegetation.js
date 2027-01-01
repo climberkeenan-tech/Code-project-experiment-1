@@ -680,6 +680,7 @@ export class Vegetation {
     if (!this.active) {
       kit ??= buildKit(game.engine);
       this.active = new PlanetVegetation(game, wanted);
+      plantUniforms.uSnow.value = wanted.descriptor.archetype === 'ice' ? 1 : 0;
     }
 
     const viewer = this._viewer.copy(game.engine.camera.position).sub(planet.group.position);

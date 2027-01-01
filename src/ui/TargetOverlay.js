@@ -179,7 +179,7 @@ export class TargetOverlay {
     // Players could never FIND the Leviathan without this — it sits ~590 km
     // out with nothing pointing at it. Within bracket range the normal
     // hostile target box takes over.
-    const hub = game.leviathan?.hub;
+    const hub = game.universe.playerContext.inAtmosphere ? null : game.leviathan?.hub;
     if (hub?.alive && !game.navHidden) {
       const hubDist = hub.position.distanceTo(cam.position);
       if (hubDist > APEX_REVEAL) {

@@ -15,6 +15,8 @@ import { applyAtmosphericHaze } from '../hazeShader.js';
  */
 export const plantUniforms = {
   uWindTime: { value: 0 },
+  /** 1 on frozen worlds: snow lies on everything that faces up. */
+  uSnow: { value: 0 },
   uWindDir: { value: new THREE.Vector3(1, 0, 0) },
   /** Viewer and walker, planet-local. */
   uViewer: { value: new THREE.Vector3() },
@@ -43,6 +45,7 @@ const VERTEX_PARS = /* glsl */ `
   attribute vec4 aInst;
   varying vec3 vPlantTint;
   varying vec2 vPlantFade;
+  varying vec3 vSnowUp, vSnowAt;
 `;
 
 const PLACE = /* glsl */ `
@@ -52,6 +55,8 @@ const PLACE = /* glsl */ `
     vec3 iUp = normalize(iPos);
     float iDist = distance(iPos, uViewer);
     vPlantTint = aInst.rgb;
+    vSnowUp = (viewMatrix * vec4(iUp, 0.0)).xyz;
+    vSnowAt = mat3(instanceMatrix) * position;
     vPlantFade.x = uFade.y > 0.0 ? smoothstep(uFade.x, uFade.y, iDist) : 1.0;
     vPlantFade.y = 1.0 - smoothstep(uFade.z, uFade.w, iDist);
     if (distance(iPos, uClear.xyz) < uClear.w) vPlantFade.y = 0.0;
@@ -122,7 +127,7 @@ const TRANSLUCENT = /* glsl */ `
     float back = saturate(0.35 - dot(geometryNormal, directLight.direction));
     float toSun = pow(saturate(dot(-geometryViewDir, directLight.direction)), 3.0);
     reflectedLight.directDiffuse += directLight.color * BRDF_Lambert(material.diffuseColor)
-      * uThrough * (0.55 * back + 0.9 * toSun);
+      * uThrough * (0.55 * back + 0.9 * toSun) * (1.0 - 0.9 * lying);
   }
   #undef RE_Direct
   #define RE_Direct RE_Direct_Leaf
@@ -137,6 +142,18 @@ const TRANSLUCENT = /* glsl */ `
  * @param {number[]} [o.through] colour of light passing through a leaf
  * @param {object} [o.params] MeshStandardMaterial parameters
  */
+/** Snow on upper sides, in clumps. `normal` and `vSnowUp` are in view space. */
+const SNOW = /* glsl */ `
+  if (uSnow > 0.0) {
+    float clump = sin(vSnowAt.x * 3.1 + vSnowAt.y * 1.7) * sin(vSnowAt.y * 4.3 - vSnowAt.z * 2.2) * sin(vSnowAt.z * 3.7 + vSnowAt.x * 1.3)
+      + 0.5 * sin(vSnowAt.x * 9.0 - vSnowAt.y * 7.0) * sin(vSnowAt.z * 8.0 + vSnowAt.y * 11.0);
+    vec3 snowUp = normalize(vSnowUp);
+    // From below you look at the bare undersides of the branches.
+    float above = mix(0.3, 1.0, smoothstep(-0.45, 0.35, dot(normalize(vViewPosition), snowUp)));
+    lying = smoothstep(0.5, 0.95, dot(normal, snowUp) + clump * 0.5) * above * uSnow;
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.67, 0.74), lying * 0.9);
+  }
+`;
 export function createPlantMaterial(o) {
   const leafy = o.kind === 'leaf' || o.kind === 'blades';
   const material = new THREE.MeshStandardMaterial({
@@ -169,6 +186,9 @@ export function createPlantMaterial(o) {
       .replace('#include <common>', `#include <common>
         varying vec3 vPlantTint;
         varying vec2 vPlantFade;
+        varying vec3 vSnowUp, vSnowAt;
+        uniform float uSnow;
+        float lying = 0.0; // snow on this spot, 0..1
         ${o.kind === 'blades' ? 'varying float vBladeT;\nvarying float vBladeRank;' : ''}`);
     if (!o.shrink && o.kind !== 'blades') {
       fs = fs.replace('#include <map_fragment>', `${DITHER}\n#include <map_fragment>`);
@@ -183,6 +203,7 @@ export function createPlantMaterial(o) {
     } else {
       fs = fs.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vPlantTint;');
     }
+    if (o.kind !== 'blades') fs = fs.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${SNOW}`);
     if (leafy) {
       // Cards are lit by the crown's rounded normals on both sides, so the
       // usual back-face flip would turn half of every tree black.
