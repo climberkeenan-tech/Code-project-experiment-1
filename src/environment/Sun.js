@@ -163,6 +163,8 @@ export class Sun {
     this.fill.position.set(0, 1, 0);
     air.uFog.value.x = 0;
     film.auto = 0;
+    const mirror = this.game.engine.scenePass.mirror;
+    if (mirror) mirror.planetCenter = null;
     let ambience = 0;
     if (nearPlanet && ctx) {
       const d = nearPlanet.descriptor;
@@ -172,6 +174,8 @@ export class Sun {
       const shell = d.hasAtmosphere ? d.atmosphereHeight : 300;
       const low = THREE.MathUtils.clamp(1.15 - ctx.altitude / shell, 0, 1);
       film.auto = low;
+      if (mirror && low > 0.5) mirror.planetCenter = nearPlanet.group.position;
+      air.uCenter.value.copy(nearPlanet.group.position);
       // Under a black sky the meter reads far too dark; don't chase it.
       film.most = d.hasAtmosphere ? 3.8 : 0.8;
       // A city at night should read as night: bright signs, dark sky.
@@ -199,7 +203,6 @@ export class Sun {
         // Ground mist: thickest at dawn and dusk.
         const mist = Math.exp(-ctx.altitude / 30) * low;
         air.uFog.value.x = mist * (1 - 0.72 * inTown) * d.hazeDensity * (0.0035 + 0.0085 * Math.exp(-Math.max(0, elevation) * 4.5));
-        air.uCenter.value.copy(nearPlanet.group.position);
         air.uGround.value = this._anchor.distanceTo(nearPlanet.group.position) - (this.game.mode === 'onfoot' ? 0 : ctx.altitude);
         air.uSunDir.value.copy(nearPlanet.sunDir);
         air.uMistSun.value.copy(this.light.color).multiplyScalar(this.light.intensity * 0.3);

@@ -27,6 +27,7 @@ export function dressSuit(material) {
   };
   material.userData.suit = own;
   material.envMapIntensity = 0.3;
+  material.userData.live = true;
   applyAtmosphericHaze(material, plantHaze);
   const haze = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
@@ -55,7 +56,9 @@ export function dressSuit(material) {
           float gloss = 1.0 - roughnessFactor;
           vec3 f0 = mix(vec3(0.04), diffuseColor.rgb * 1.6 + 0.12, metalnessFactor);
           float edge = pow(1.0 - clamp(dot(toEye, normal), 0.0, 1.0), 5.0);
-          reflectedLight.indirectSpecular += sky * (f0 + (1.0 - f0) * edge * gloss) * gloss * gloss * uHazeLow;
+          vec3 shine = sky * (f0 + (1.0 - f0) * edge * gloss) * gloss * gloss * uHazeLow;
+          if (mirrored > 0.0) shine = mix(shine, mirrorAt(vHazeWorldPos, mirror, roughnessFactor) * mirrorShare(clamp(dot(toEye, normal), 0.0, 1.0), roughnessFactor, f0), mirrored);
+          reflectedLight.indirectSpecular += shine;
         }`);
   };
   material.customProgramCacheKey = () => 'suit';

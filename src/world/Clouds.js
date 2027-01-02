@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { showInMirror } from '../core/post/LiveMirror.js';
 
 /**
  * Procedural cloud shell.
@@ -174,6 +175,7 @@ export class Clouds {
     });
 
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 48, 32), this.material);
+    showInMirror(this.mesh);
     this.mesh.renderOrder = 1;
   }
 

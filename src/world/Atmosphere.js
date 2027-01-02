@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { showInMirror } from '../core/post/LiveMirror.js';
 import { SKY_GLSL } from './skyModel.js';
 
 /**
@@ -109,5 +110,6 @@ export class Atmosphere {
     // because the camera is often inside it).
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 2;
+    showInMirror(this.mesh);
   }
 }

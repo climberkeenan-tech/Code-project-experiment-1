@@ -211,7 +211,7 @@ export class CrowdBody {
 
   _material(source, haze) {
     const m = source.clone();
-    m.userData = {};
+    m.userData = { live: true };
     applyAtmosphericHaze(m, haze);
     const base = m.onBeforeCompile;
     const clothes = /body/.test(source.name);

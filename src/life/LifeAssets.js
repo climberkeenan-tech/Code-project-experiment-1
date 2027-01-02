@@ -58,6 +58,7 @@ function prepareModel(gltf) {
       node.castShadow = false;
     }
     if (/head/.test(m.name)) m.roughness = 0.55;
+    m.userData.live = true;
     applyAtmosphericHaze(m, plantHaze);
   });
 }

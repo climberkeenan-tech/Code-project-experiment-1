@@ -377,7 +377,12 @@ const WALL_LIGHT = /* glsl */ `
     float face = clamp(-dot(eye, wallNormal), 0.0, 1.0);
     float fres = vGlass.y + (1.0 - vGlass.y) * pow(1.0 - face, 5.0);
     if (shop > 0.5) fres = 0.05 + 0.95 * pow(1.0 - face, 5.0);
-    vec3 mirror = skylineMirror(r, above, townHigh, skyAmb) * mix(vec3(1.0), uGlassTint * 1.15, 0.65 * (1.0 - shop));
+    // Close by, the real street; further off and higher up, an idea of it.
+    float real = mirrored * exp(-abs(dot(vHazeWorldPos - uPlanetCenter - uMirrorAt.xyz, above)) / 32.0);
+    vec3 mirror = vec3(0.0);
+    if (real < 0.99) mirror = skylineMirror(r, above, townHigh, skyAmb) * (0.25 + 0.75 * townSky(townHere, townHigh));
+    if (real > 0.01) mirror = mix(mirror, mirrorAt(vHazeWorldPos, r, 0.05), real);
+    mirror *= mix(vec3(1.0), uGlassTint * 1.15, 0.65 * (1.0 - shop));
     // Rooms span two or three panes.
     float wide = shop > 0.5 ? 2.0 : 2.0 + step(0.6, hash1(vec2(seed, 1.0)));
     vec2 id = vec2(floor(cell.x / wide), cell.y) + seed * 7.3;
@@ -406,7 +411,7 @@ const WALL_LIGHT = /* glsl */ `
       inside = mix(inside, mix(box, cloth, blind), near);
     }
     float clear = glazed * (shop > 0.5 ? 1.0 : 1.0 - vGlass.y * 0.5);
-    vec3 glass = mirror * fres * (0.25 + 0.75 * townSky(townHere, townHigh)) + inside * clear * (1.0 - fres);
+    vec3 glass = mirror * fres + inside * clear * (1.0 - fres);
     totalEmissiveRadiance += glass * glassy;
   }
 `;
@@ -416,7 +421,7 @@ const SUN_SHADED = (shader) => shader.replace('if (uTownOn > 0.5) directLight.co
 /** Façades. One material per city. */
 export function wallMaterial(look, haze, night) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0, envMapIntensity: 0.05 });
-  m.userData.townOffset = 0.9;
+  Object.assign(m.userData, { townOffset: 0.9, live: true });
   applyAtmosphericHaze(m, haze);
   const base = m.onBeforeCompile;
   const neon = Array.from({ length: 5 }, (_, i) => new THREE.Color(look.neon[i % look.neon.length]));
@@ -448,7 +453,7 @@ export function wallMaterial(look, haze, night) {
 /** Everything solid: vertex colour over a scan, with roughness, metalness and glow per vertex. */
 export function solidMaterial(haze, night) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, envMapIntensity: 0.2 });
-  m.userData.townOffset = 0.6;
+  Object.assign(m.userData, { townOffset: 0.6, live: true });
   applyAtmosphericHaze(m, haze);
   const base = m.onBeforeCompile;
   m.onBeforeCompile = (shader, renderer) => {
@@ -481,14 +486,17 @@ export function solidMaterial(haze, night) {
       .replace('#include <aomap_fragment>', 'if (rough) reflectedLight.indirectDiffuse *= s.ao;')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vColor * vSurf.z * (0.3 + 0.9 * uNight);')
       .replace('#include <opaque_fragment>', `
-        if (vSurf.x < 0.45) {
+        if (mirrored > 0.0 || vSurf.x < 0.45) {
           vec3 above = normalize(vHazeWorldPos - uPlanetCenter);
           vec3 v = normalize(vHazeWorldPos - cameraPosition);
           vec3 n = inverseTransformDirection(normal, viewMatrix);
-          float g = 1.0 - roughnessFactor;
+          vec3 r = reflect(v, n);
+          float face = clamp(-dot(v, n), 0.0, 1.0);
+          float g = max(1.0 - roughnessFactor, 0.0);
           vec3 f0 = mix(vec3(0.04), diffuseColor.rgb, metalnessFactor);
-          outgoingLight += skyMirror(reflect(v, n), above) * townSky(townHere, townHigh)
-            * (f0 + (1.0 - f0) * pow(1.0 - clamp(-dot(v, n), 0.0, 1.0), 5.0)) * g * g * 0.9;
+          vec3 shine = vSurf.x < 0.45 ? skyMirror(r, above) * townSky(townHere, townHigh) * (f0 + (1.0 - f0) * pow(1.0 - face, 5.0)) * g * g * 0.9 : vec3(0.0);
+          if (mirrored > 0.0) shine = mix(shine, mirrorAt(vHazeWorldPos, r, roughnessFactor) * mirrorShare(face, roughnessFactor, f0) * (rough ? s.ao : 1.0), mirrored);
+          outgoingLight += shine;
         }
         #include <opaque_fragment>`);
   };
@@ -597,9 +605,9 @@ const STREET_MAIN = /* glsl */ `
     diffuseColor.rgb = mix(tar, vec3(0.46, 0.455, 0.43) * (0.75 + 0.3 * s.detail.g), paint * 0.9);
     streetRough = mix(streetRough, 0.62, paint);
     // Water left in the low spots and along the gutter.
-    float pool = smoothstep(0.62, 0.8, broad + gutter * 0.12);
-    roadWet = uWet * smoothstep(0.35, 0.6, pool * 1.3 - s.high * 0.35) * (1.0 - paint * 0.5);
-    float damp = uWet * smoothstep(0.5, 0.72, broad + gutter * 0.12 + 0.06 * s.high);
+    float level = broad + gutter * 0.1 - (1.0 - uWet) * 0.3;
+    roadWet = smoothstep(0.55, 0.64, level - (s.high - 0.5) * 0.09) * (1.0 - paint * 0.35);
+    float damp = smoothstep(0.44, 0.57, level + 0.05 * s.high);
     diffuseColor.rgb *= 1.0 - 0.5 * damp;
     streetRough = mix(streetRough, 0.45, damp * 0.7);
     s.bump *= 1.0 - roadWet;
@@ -637,8 +645,9 @@ const STREET_MAIN = /* glsl */ `
     float spill = smoothstep(0.68, 0.74, fbm2(vSpot * 0.9 + 40.0));
     col *= 1.0 - 0.3 * spill;
     diffuseColor.rgb = col;
-    roadWet = uWet * 0.8 * smoothstep(0.66, 0.84, broad) * smoothstep(0.75, 0.3, s.high);
-    float damp = uWet * smoothstep(0.6, 0.78, broad);
+    float level = broad - (1.0 - uWet) * 0.3;
+    roadWet = smoothstep(0.62, 0.7, level - (s.high - 0.5) * 0.16);
+    float damp = smoothstep(0.5, 0.64, level);
     diffuseColor.rgb *= 1.0 - 0.38 * damp;
     streetRough = mix(streetRough, 0.42, damp * 0.6);
     s.bump *= 1.0 - roadWet;
@@ -653,7 +662,7 @@ const STREET_MAIN = /* glsl */ `
 /** Roads, pavements and squares, drawn from metres. */
 export function streetMaterial(look, haze, night) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0, envMapIntensity: 0.1 });
-  m.userData.townOffset = 0.25;
+  Object.assign(m.userData, { townOffset: 0.25, live: true });
   applyAtmosphericHaze(m, haze);
   const base = m.onBeforeCompile;
   const paving = new THREE.Color(look.paving);
@@ -680,13 +689,19 @@ export function streetMaterial(look, haze, night) {
       .replace('#include <normal_fragment_maps>', 'normal = scanLean(normal, vRoad.x < 0.5 || vRoad.x > 2.5 ? vRoadUv : vSpot, s.bump * (1.0 - smoothstep(0.02, 0.25, px) * 0.6));')
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= s.ao; reflectedLight.directDiffuse *= mix(1.0, s.ao, 0.3);')
       .replace('#include <opaque_fragment>', `
-        if (roadWet > 0.01) {
-          vec3 above = normalize(vHazeWorldPos - uPlanetCenter);
-          vec3 v = normalize(vHazeWorldPos - cameraPosition);
+        vec3 above = normalize(vHazeWorldPos - uPlanetCenter);
+        vec3 v = normalize(vHazeWorldPos - cameraPosition);
+        if (mirrored > 0.0) {
+          // The low-angle sheen of dry ground. Standing water is done by ScenePass.
+          vec3 n = inverseTransformDirection(normal, viewMatrix);
+          outgoingLight += mirrorAt(vHazeWorldPos, reflect(v, n), roughnessFactor) * mirrorShare(clamp(-dot(v, n), 0.0, 1.0), roughnessFactor, vec3(0.035)) * s.ao * mirrored * (1.0 - roadWet);
+        }
+        if (roadWet > 0.01 && uMirrorAt.w < 0.5) {
           float fres = 0.03 + 0.97 * pow(1.0 - clamp(-dot(v, above), 0.0, 1.0), 5.0);
           outgoingLight += skyMirror(reflect(v, above), above) * fres * roadWet * 0.7 * townSky(townHere, 0.0);
         }
-        #include <opaque_fragment>`);
+        #include <opaque_fragment>
+        gl_FragColor.a = 1.0 - roadWet;`);
   };
   m.customProgramCacheKey = () => 'city-street';
   return m;

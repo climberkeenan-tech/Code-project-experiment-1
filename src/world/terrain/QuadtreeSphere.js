@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { showInMirror } from '../../core/post/LiveMirror.js';
 import { SEA_LEVEL } from '../Sea.js';
 
 /**
@@ -381,7 +382,7 @@ export class QuadtreeSphere {
     geometry.boundingSphere.radius =
       Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) / 2 + skirtDepth;
 
-    const mesh = node.mesh ?? new THREE.Mesh(geometry, this.material);
+    const mesh = node.mesh ?? showInMirror(new THREE.Mesh(geometry, this.material));
     mesh.geometry = geometry;
     mesh.position.copy(origin);
     mesh.receiveShadow = true;
@@ -432,7 +433,7 @@ export class QuadtreeSphere {
     geometry.boundingSphere.center.copy(node.centerDir).multiplyScalar(r).sub(origin);
     geometry.boundingSphere.radius = node.worldSize * 0.95;
 
-    const sea = new THREE.Mesh(geometry, this.sea);
+    const sea = showInMirror(new THREE.Mesh(geometry, this.sea));
     sea.receiveShadow = true;
     node.mesh.add(sea);
   }

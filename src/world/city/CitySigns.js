@@ -161,6 +161,7 @@ export function addSign(sheet, w, h, at, kind, rng) {
 export function signMaterial(look, haze, night, clock, seed) {
   const map = drawSheet(look, seed);
   const m = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.35, emissive: 0xffffff, emissiveMap: map, envMapIntensity: 0.1 });
+  m.userData.live = true;
   applyAtmosphericHaze(m, haze);
   const base = m.onBeforeCompile;
   m.onBeforeCompile = (shader, renderer) => {

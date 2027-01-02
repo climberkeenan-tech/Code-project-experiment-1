@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { showInMirror } from '../../core/post/LiveMirror.js';
 import { Rng } from '../../core/math/rng.js';
 import { townAxes } from '../town/Town.js';
 import { CITY_GROUND, KERB, SIDEWALK, planCity } from './CityPlan.js';
@@ -180,7 +181,7 @@ export class City {
     mesh.castShadow = cast;
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
-    this.group.add(mesh);
+    this.group.add(showInMirror(mesh));
     return mesh;
   }
 

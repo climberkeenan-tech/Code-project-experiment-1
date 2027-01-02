@@ -237,7 +237,7 @@ export const vehicleClock = { value: 0 };
 function vehicleMaterial(haze, night, source, livery) {
   const m = source ? source.clone() : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 });
   m.envMapIntensity = 0.25;
-  m.userData = { townOffset: 0.5 };
+  m.userData = { townOffset: 0.5, live: true };
   applyAtmosphericHaze(m, haze);
   const base = m.onBeforeCompile;
   const own = { uNight: night, uClock: vehicleClock, uLivery: { value: new THREE.Color(livery ?? 0xffffff) }, uLiveryOn: { value: livery === undefined ? 0 : 1 } };
@@ -271,7 +271,17 @@ function vehicleMaterial(haze, night, source, livery) {
           float open = smoothstep(-0.05, 0.45 * (1.0 - townSky(townHere, townHigh)) + 0.06, up);
           vec3 sky = mix(uHazeAway * uHazeLow * 0.2 + townGlow(townHere, 0.0) * 0.25, skyMirror(r, above), open);
           ${source ? 'sky *= mix(0.35, 1.0, texelRoughness.r);' : ''}
-          outgoingLight += sky * (f0 + (1.0 - f0) * pow(1.0 - clamp(-dot(v, n), 0.0, 1.0), 5.0)) * g * g * 1.25;
+          float face = clamp(-dot(v, n), 0.0, 1.0);
+          vec3 shine = sky * (f0 + (1.0 - f0) * pow(1.0 - face, 5.0)) * g * g * 1.25;
+          if (mirrored > 0.0) {
+            // The real street, in the paint and again in the lacquer over it.
+            vec3 seen = mirrorAt(vHazeWorldPos, r, roughnessFactor) * mirrorShare(face, roughnessFactor, f0);
+            float coat = roughnessFactor < 0.55 ? 0.04 + 0.96 * pow(1.0 - face, 5.0) : 0.0;
+            seen += mirrorAt(vHazeWorldPos, r, 0.04) * coat;
+            ${source ? 'seen *= mix(0.3, 1.0, texelRoughness.r);' : ''}
+            shine = mix(shine, seen, mirrored);
+          }
+          outgoingLight += shine;
         }
         #include <opaque_fragment>`);
     if (source) {

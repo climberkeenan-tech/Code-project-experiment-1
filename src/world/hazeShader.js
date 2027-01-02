@@ -1,5 +1,6 @@
 import { LAMP_PARS, lampUniforms } from './lamps.js';
 import { TOWN_LIGHT_PARS, patchTownLight } from './city/cityLight.js';
+import { MIRROR_PARS, mirrorUniforms } from '../core/post/LiveMirror.js';
 
 /**
  * Aerial-perspective haze injection for standard materials.
@@ -20,7 +21,9 @@ import { TOWN_LIGHT_PARS, patchTownLight } from './city/cityLight.js';
  */
 
 /**
- * @param {import('three').Material} material material to patch
+ * @param {import('three').Material} material material to patch. Its userData may
+ *   hold `townOffset` (see cityLight.js) and `live`: take fill light from the
+ *   live mirror instead of the plain sky
  * @param {object} uniforms shared uniform refs owned by the Planet:
  *   uHazeColor {value: THREE.Color}
  *   uHazeDensity {value: number}    effective density, set per-frame
@@ -38,7 +41,7 @@ export function applyAtmosphericHaze(material, uniforms) {
     shader.uniforms.uHazeSun = uniforms.uHazeSun;
     shader.uniforms.uHazeAway = uniforms.uHazeAway;
     shader.uniforms.uHazeLow = uniforms.uHazeLow;
-    Object.assign(shader.uniforms, lampUniforms);
+    Object.assign(shader.uniforms, lampUniforms, mirrorUniforms);
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -70,7 +73,8 @@ export function applyAtmosphericHaze(material, uniforms) {
         uniform vec3 uHazeSun, uHazeAway;
         uniform float uHazeLow;
         ${LAMP_PARS}
-        ${TOWN_LIGHT_PARS}`,
+        ${TOWN_LIGHT_PARS}
+        ${MIRROR_PARS}`,
       )
       .replace(
         '#include <dithering_fragment>',
@@ -97,8 +101,9 @@ export function applyAtmosphericHaze(material, uniforms) {
         }
         #include <dithering_fragment>`,
       );
-    patchTownLight(shader, { offset: material.userData.townOffset });
+    patchTownLight(shader, { offset: material.userData.townOffset, live: material.userData.live });
   };
   // Distinct programs per haze-patched material.
-  material.customProgramCacheKey = () => 'atmospheric-haze';
+  const { townOffset, live } = material.userData;
+  material.customProgramCacheKey = () => `atmospheric-haze:${townOffset ?? ''}:${live ? 1 : 0}`;
 }

@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { LiveMirror, MIRROR_PARS, mirrorUniforms } from './LiveMirror.js';
 
 /**
  * Draws the scene and then the light that surfaces can't show by themselves:
  *   - contact shading where things touch or crowd together
  *   - ground mist with sunbeams, cut out by the real shadow map
+ *   - the street standing on its head in wet ground. Materials leave how wet a
+ *     spot is in the picture's alpha, as 1 - wetness.
  *
- * Both are worked out at half resolution from the depth buffer, smoothed
+ * All are worked out at half resolution from the depth buffer, smoothed
  * without bleeding across edges, and laid over the full-size picture. Only
  * the scene itself is multisampled; the passes after it don't need to be.
  */
@@ -120,10 +123,67 @@ const SMOOTH_FRAG = /* glsl */ `
   }
 `;
 
+const REFLECT_FRAG = /* glsl */ `
+  varying vec2 vUv;
+  ${DEPTH}
+  uniform sampler2D tScene;
+  uniform vec2 uTan;
+  uniform mat4 uCamera;
+  uniform vec3 uPlanetCenter;
+  ${MIRROR_PARS}
+  vec2 seenAt(vec3 p) { return p.xy / (uTan * -p.z) * 0.5 + 0.5; }
+  void main() {
+    gl_FragColor = vec4(0.0);
+    float wet = 1.0 - texture2D(tScene, vUv).a;
+    float z = viewDepth(vUv);
+    if (wet < 0.004 || z > 1200.0) return;
+    vec3 p = vec3((vUv * 2.0 - 1.0) * uTan * z, -z);
+    vec3 world = uCamera[3].xyz + mat3(uCamera) * p;
+    vec3 n = normalize(world - uPlanetCenter) * mat3(uCamera);
+    vec3 v = normalize(p);
+    float noise = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+    float noise2 = fract(noise * 57.31);
+    // Merely damp ground breaks the picture up, mostly lengthwise.
+    float rough = clamp(1.15 - wet * 1.3, 0.0, 1.0);
+    n = normalize(n + vec3(noise - 0.5, 0.0, noise2 - 0.5) * 0.05 * rough);
+    vec3 r = reflect(v, n);
+    float shine = 0.02 + 0.98 * pow(1.0 - clamp(-dot(v, n), 0.0, 1.0), 5.0);
+    vec3 col = mirrorLevel(world, mat3(uCamera) * r, 0.5 + 4.0 * rough);
+
+    float before = 0.0, t = 0.12 * (1.0 + 0.27 * noise), found = 0.0;
+    vec2 uv = vUv;
+    for (int i = 0; i < 30; i++) {
+      vec3 q = p + r * t;
+      if (q.z > -0.15) break;
+      uv = seenAt(q);
+      if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
+      float gap = -q.z - viewDepth(uv);
+      if (gap > 0.0 && gap < 0.25 + (t - before) * 1.4) {
+        float a = before, b = t;
+        for (int k = 0; k < 5; k++) {
+          float m = (a + b) * 0.5;
+          vec3 c = p + r * m;
+          if (-c.z > viewDepth(seenAt(c))) b = m; else a = m;
+        }
+        uv = seenAt(p + r * b);
+        found = 1.0;
+        break;
+      }
+      before = t;
+      t *= 1.27;
+    }
+    vec2 edge = min(uv, 1.0 - uv);
+    found *= smoothstep(0.0, 0.06, min(edge.x, edge.y));
+    col = mix(col, min(texture2D(tScene, uv).rgb, vec3(12.0)), found);
+    gl_FragColor = vec4(col * shine, 1.0);
+  }
+`;
+
 const LAY_FRAG = /* glsl */ `
   varying vec2 vUv;
   ${DEPTH}
-  uniform sampler2D tScene, tMeasure;
+  uniform sampler2D tScene, tMeasure, tReflect;
+  uniform bool uWetOn;
   uniform vec2 uTexel, uTan;
   uniform mat4 uCamera;
   uniform vec3 uSunDir, uMistSun, uMistSky;
@@ -150,8 +210,11 @@ const LAY_FRAG = /* glsl */ `
     vec3 ray = normalize(mat3(uCamera) * vec3((vUv * 2.0 - 1.0) * uTan, -1.0));
     float c = dot(ray, uSunDir);
     float phase = 0.35 + 0.64 / pow(1.36 - 1.2 * c, 1.5) * 0.42;
-    color.rgb = color.rgb * ao * (1.0 - m.g) + uMistSun * phase * m.r + uMistSky * m.g;
-    gl_FragColor = color;
+    color.rgb *= ao;
+    float wet = 1.0 - color.a;
+    if (uWetOn && wet > 0.004 && z < 1200.0) color.rgb += texture2D(tReflect, vUv).rgb * wet;
+    color.rgb = color.rgb * (1.0 - m.g) + uMistSun * phase * m.r + uMistSky * m.g;
+    gl_FragColor = vec4(color.rgb, 1.0);
   }
 `;
 
@@ -184,6 +247,9 @@ export class ScenePass extends Pass {
     const half = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
     this.measured = half();
     this.smoothed = half();
+    this.reflected = half();
+    /** What shiny things see around them; null where the GPU can't spare it. */
+    this.mirror = effects ? new LiveMirror(scene, camera) : null;
 
     const shared = {
       tDepth: { value: this.target.depthTexture ?? null },
@@ -204,7 +270,8 @@ export class ScenePass extends Pass {
       ...shared, ...this.air, tShadow: { value: null }, uShadowMatrix: { value: new THREE.Matrix4() }, uBeams: { value: false },
     });
     this._smooth = quad(SMOOTH_FRAG, { ...shared, tMeasure: { value: this.measured.texture } });
-    this._lay = quad(LAY_FRAG, { ...shared, ...this.air, tScene: { value: this.target.texture }, tMeasure: { value: this.smoothed.texture } });
+    this._lay = quad(LAY_FRAG, { ...shared, ...this.air, tScene: { value: this.target.texture }, tMeasure: { value: this.smoothed.texture }, tReflect: { value: this.reflected.texture }, uWetOn: { value: false } });
+    this._reflect = quad(REFLECT_FRAG, { ...shared, ...mirrorUniforms, uPlanetCenter: this.air.uCenter, tScene: { value: this.target.texture } });
     this._copy = quad(COPY_FRAG, { tScene: { value: this.target.texture } });
     this._shared = shared;
   }
@@ -215,10 +282,12 @@ export class ScenePass extends Pass {
     const h = Math.max(1, Math.ceil(height / 2));
     this.measured.setSize(w, h);
     this.smoothed.setSize(w, h);
+    this.reflected.setSize(w, h);
     this._shared.uTexel.value.set(1 / w, 1 / h);
   }
 
   render(renderer, writeBuffer) {
+    this.mirror?.render(renderer);
     renderer.setRenderTarget(this.target);
     renderer.clear();
     renderer.render(this.scene, this.camera);
@@ -236,13 +305,20 @@ export class ScenePass extends Pass {
       this._measure.render(renderer);
       renderer.setRenderTarget(this.smoothed);
       this._smooth.render(renderer);
+      const wet = mirrorUniforms.uMirrorAt.value.w > 0;
+      this._lay.material.uniforms.uWetOn.value = wet;
+      if (wet) {
+        renderer.setRenderTarget(this.reflected);
+        this._reflect.render(renderer);
+      }
     }
     renderer.setRenderTarget(writeBuffer);
     (this.effects ? this._lay : this._copy).render(renderer);
   }
 
   dispose() {
-    for (const rt of [this.target, this.measured, this.smoothed]) rt.dispose();
-    for (const q of [this._measure, this._smooth, this._lay, this._copy]) { q.material.dispose(); q.dispose(); }
+    this.mirror?.dispose();
+    for (const rt of [this.target, this.measured, this.smoothed, this.reflected]) rt.dispose();
+    for (const q of [this._measure, this._smooth, this._reflect, this._lay, this._copy]) { q.material.dispose(); q.dispose(); }
   }
 }

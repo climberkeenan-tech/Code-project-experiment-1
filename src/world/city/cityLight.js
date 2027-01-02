@@ -65,20 +65,33 @@ export const TOWN_LIGHT_PARS = /* glsl */ `
 const SUN_LINE = 'getDirectionalLightInfo( directionalLight, directLight );';
 
 /** Patch a haze material's fragment shader so city light reaches it. */
-export function patchTownLight(shader, { offset = 0.5 } = {}) {
+export function patchTownLight(shader, { offset = 0.5, live = false } = {}) {
   Object.assign(shader.uniforms, townLight);
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(SUN_LINE, `${SUN_LINE}
       if (uTownOn > 0.5) directLight.color *= townSunlight((uTownFrame * vec4(vHazeWorldPos + uSunDirPlanet * 0.5
         + inverseTransformDirection(geometryNormal, viewMatrix) * ${offset.toFixed(2)}, 1.0)).xyz);`))
-    .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+    .replace('#include <lights_fragment_end>', `
+      float mirrored = ${live ? 'mirrorHolds(vHazeWorldPos)' : '0.0'};
+      ${live ? `if (mirrored > 0.0) {
+        // Fill light from what really stands around, not just from the sky.
+        vec3 n = inverseTransformDirection(normal, viewMatrix);
+        irradiance = mix(irradiance, PI * mirrorLevel(vHazeWorldPos, n, 5.6), mirrored);
+      }` : ''}
+      #include <lights_fragment_end>
       vec4 townHere = vec4(0.0, 0.0, 0.0, 1.0);
       float townHigh = 0.0;
       if (uTownOn > 0.5) {
         vec3 spot = townSpot((uTownFrame * vec4(vHazeWorldPos, 1.0)).xyz);
         townHere = townPlan(spot);
         townHigh = spot.y;
-        reflectedLight.indirectDiffuse *= townSky(townHere, townHigh);
+        float open = townSky(townHere, townHigh);
+        ${live ? `if (mirrored > 0.0) {
+          // The mirror already saw how closed-in the street is where it stood.
+          vec3 there = townSpot((uTownFrame * vec4(uMirrorAt.xyz + uPlanetCenter, 1.0)).xyz);
+          open = mix(open, clamp(open / max(townSky(townPlan(there), there.y), 0.2), 0.45, 1.3), mirrored);
+        }` : ''}
+        reflectedLight.indirectDiffuse *= open;
         reflectedLight.indirectDiffuse += diffuseColor.rgb * townGlow(townHere, townHigh);
       }`);
 }
