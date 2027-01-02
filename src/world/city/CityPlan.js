@@ -19,27 +19,27 @@ export const SHOP_FLOOR = 4.8;
 export const LOOKS = {
   terran: {
     walls: [0xd9d6cf, 0xc9c3b6, 0xe6e4df, 0xb9b2a6, 0x9fa4a8, 0xa8785e, 0xcbb79a], glass: [0.62, 0.78, 0.86], accent: 0x2f7fd6, neon: [0x39c6ff, 0xff5a8a, 0xffc24a, 0x6bffb0],
-    peak: 205, trees: 1, types: { broadWide: 5, broadTall: 4 }, towers: { glass: 5, twist: 2, taper: 2, round: 2, twin: 1, deco: 1, blades: 3, hex: 1 }, lit: 0.55, paving: 0xb5b0a6,
+    peak: 205, trees: 1, types: { broadWide: 5, broadTall: 4 }, towers: { glass: 5, twist: 2, taper: 2, round: 2, twin: 1, deco: 1, blades: 3, hex: 1 }, lit: 0.55, wet: 0.7, clad: { brick: 4, stone: 4, concrete: 3, plaster: 2 }, paving: 0xb5b0a6,
   },
   ocean: {
     walls: [0xf0f1ee, 0xe3e8e8, 0xd7dedf, 0xc7d4d6, 0xf2ece0], glass: [0.5, 0.82, 0.86], accent: 0x12a5a0, neon: [0x2fe6e0, 0xff7a59, 0xfff0a0, 0x6aa8ff],
-    peak: 185, trees: 1, types: { broadWide: 6, broadTall: 3 }, towers: { round: 4, twist: 4, glass: 3, blades: 2, taper: 2 }, lit: 0.55, paving: 0xc4c6c0,
+    peak: 185, trees: 1, types: { broadWide: 6, broadTall: 3 }, towers: { round: 4, twist: 4, glass: 3, blades: 2, taper: 2 }, lit: 0.55, wet: 0.8, clad: { plaster: 5, stone: 5, concrete: 1 }, paving: 0xc4c6c0,
   },
   desert: {
     walls: [0xd8b98a, 0xc79f6c, 0xe2cda6, 0xb98a5c, 0xefe0c4], glass: [0.9, 0.74, 0.5], accent: 0xd2691e, neon: [0xffa63d, 0xff5a3c, 0xffe08a, 0x58e0d0],
-    peak: 165, trees: 0, types: {}, towers: { deco: 5, taper: 3, zig: 3, hex: 2, round: 2, glass: 1 }, lit: 0.5, paving: 0xcdb48c,
+    peak: 165, trees: 0, types: {}, towers: { deco: 5, taper: 3, zig: 3, hex: 2, round: 2, glass: 1 }, lit: 0.5, wet: 0, clad: { plaster: 5, stone: 5, brick: 1 }, paving: 0xcdb48c,
   },
   ice: {
     walls: [0x4b525c, 0x6c757f, 0x2f353d, 0x8b959e, 0x3d434e], glass: [0.55, 0.68, 0.84], accent: 0xff2d78, neon: [0xff2d8a, 0x2de2ff, 0xa45cff, 0x49ffb5, 0xfff04a],
-    peak: 235, trees: 0.25, types: { firOpen: 1, firMid: 1 }, towers: { glass: 4, blades: 4, deco: 2, hex: 2, twin: 2, taper: 1 }, lit: 0.72, paving: 0x8e969c,
+    peak: 235, trees: 0.25, types: { firOpen: 1, firMid: 1 }, towers: { glass: 4, blades: 4, deco: 2, hex: 2, twin: 2, taper: 1 }, lit: 0.72, wet: 0.75, clad: { concrete: 5, metal: 4, stone: 2 }, paving: 0x8e969c,
   },
   volcanic: {
     walls: [0x3b3634, 0x57504c, 0x2a2625, 0x6e6660, 0x46332b], glass: [0.9, 0.55, 0.36], accent: 0xff6a1f, neon: [0xff7a2a, 0xff3c2a, 0xffc44a, 0x54d0ff],
-    peak: 190, trees: 0, types: {}, towers: { blades: 3, deco: 3, hex: 4, taper: 3, glass: 1 }, lit: 0.62, paving: 0x6b6460,
+    peak: 190, trees: 0, types: {}, towers: { blades: 3, deco: 3, hex: 4, taper: 3, glass: 1 }, lit: 0.62, wet: 0.3, clad: { concrete: 4, stone: 3, metal: 2, brick: 2 }, paving: 0x6b6460,
   },
 };
 
-const pickWeighted = (table, rng) => {
+export const pickWeighted = (table, rng) => {
   const entries = Object.entries(table);
   let roll = rng.range(0, entries.reduce((s, e) => s + e[1], 0));
   for (const [id, w] of entries) { roll -= w; if (roll <= 0) return id; }

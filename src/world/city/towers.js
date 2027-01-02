@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { Rng } from '../../core/math/rng.js';
 import { ellipse, rect, rounded, turned } from './Sheet.js';
-import { SHOP_FLOOR } from './CityPlan.js';
+import { SHOP_FLOOR, pickWeighted } from './CityPlan.js';
+import { SCAN } from './cityScans.js';
 
 /**
  * The buildings of a city. Each kind turns a lot (width, depth, height) into
@@ -9,15 +10,15 @@ import { SHOP_FLOOR } from './CityPlan.js';
  * All measures are metres in the building's own frame: y up, z to the south.
  */
 
-/** Façade patterns: pane width, storey, mullion share, spandrel share, mirror, style, share lit. */
+/** Façade patterns: pane width, storey, mullion share, spandrel share, mirror, style, share lit, window depth. */
 const P = {
-  curtain: [1.6, 3.8, 0.05, 0.2, 0.34, 0, 0.55],
-  mirror: [1.5, 3.9, 0.035, 0.12, 0.5, 0, 0.55],
-  ribbon: [3.2, 3.6, 0.05, 0.42, 0.18, 1, 0.58],
-  punched: [2.9, 3.5, 0.48, 0.36, 0.12, 2, 0.55],
-  fins: [1.5, 3.8, 0.4, 0.1, 0.22, 3, 0.6],
-  home: [3.5, 3.1, 0.34, 0.3, 0.1, 2, 0.6],
-  brace: [1.7, 3.9, 0.04, 0.16, 0.36, 5, 0.55],
+  curtain: [1.6, 3.8, 0.05, 0.2, 0.34, 0, 0.55, 0.11],
+  mirror: [1.5, 3.9, 0.035, 0.12, 0.5, 0, 0.55, 0.07],
+  ribbon: [3.2, 3.6, 0.05, 0.42, 0.18, 1, 0.58, 0.24],
+  punched: [2.9, 3.5, 0.48, 0.36, 0.12, 2, 0.55, 0.34],
+  fins: [1.5, 3.8, 0.4, 0.1, 0.22, 3, 0.6, 0.38],
+  home: [3.5, 3.1, 0.34, 0.3, 0.1, 2, 0.6, 0.3],
+  brace: [1.7, 3.9, 0.04, 0.16, 0.36, 5, 0.55, 0.12],
 };
 
 const _c = new THREE.Color();
@@ -39,12 +40,14 @@ export class Builder {
     this.b = b;
     this.rng = new Rng(`b${b.seed}`);
     this.seed = Math.floor(b.seed) + (this.rng.chance(0.5) ? 0.7 : 0.2);
+    this.clad = SCAN[pickWeighted(this.look.clad, new Rng(`clad${b.seed}`))];
   }
 
   skin(pattern, color = this.b.wall, tone = 1) {
-    const [bay, floor, mull, span, mirror, style, lit] = P[pattern];
+    const [bay, floor, mull, span, mirror, style, lit, deep] = P[pattern];
     _c.set(color).multiplyScalar(tone);
-    this.walls.set('color', _c.r, _c.g, _c.b).set('aWall', this.seed, bay, floor, mull).set('aGlass', span, mirror, style, Math.max(0.5, lit * this.look.lit * 1.7));
+    this.walls.set('color', _c.r, _c.g, _c.b).set('aWall', this.seed, bay, floor, mull).set('aGlass', span, mirror, style, Math.max(0.5, lit * this.look.lit * 1.7))
+      .set('aSkin', mirror > 0.26 ? SCAN.metal : this.clad, deep);
     this.floor = floor;
   }
 

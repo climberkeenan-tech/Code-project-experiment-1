@@ -31,6 +31,7 @@ import { Universe } from './world/Universe.js';
 import { generateUniverse } from './world/UniverseGenerator.js';
 import { OnFootController } from './onfoot/OnFootController.js';
 import { loadTerrainTextures } from './world/terrain/TerrainTextures.js';
+import { loadCityScans } from './world/city/cityScans.js';
 import { Vegetation } from './world/forest/Vegetation.js';
 import { WarpSystem } from './warp/WarpSystem.js';
 import { LandingSystem } from './ship/LandingSystem.js';
@@ -231,9 +232,10 @@ onModelLoaded((id) => {
   enemies.refreshModels();
 });
 
-// Ground scans stream in the background; planets show their plain colours
-// until they land.
-loadTerrainTextures(game.engine.renderer, { mobile: game.engine.isMobile });
+// Scans stream in the background, the ground's first; planets and cities show
+// plain colours until they land.
+const scanSize = { mobile: game.engine.isMobile };
+loadTerrainTextures(game.engine.renderer, scanSize).finally(() => loadCityScans(game.engine.renderer, scanSize));
 
 game.start();
 

@@ -108,7 +108,7 @@ export class City {
     if (!this.sectors.has(key)) {
       this.sectors.set(key, {
         at: this.spot(i * SECTOR, j * SECTOR, 20), rng: new Rng(`sector:${key}:${this.site.name}`),
-        walls: new Sheet({ uv: 2, color: 3, aWall: 4, aGlass: 4 }), solid: new Sheet({ color: 3, aSurf: 3 }),
+        walls: new Sheet({ uv: 2, color: 3, aWall: 4, aGlass: 4, aSkin: 2 }), solid: new Sheet({ color: 3, aSurf: 3 }),
         signs: new Sheet({ uv: 2, aSign: 3 }), small: new Sheet({ color: 3, aSurf: 3 }),
       });
     }
@@ -284,7 +284,7 @@ export class City {
         patch(b.x1 - w, b.x1, b.z0 + w, b.z1 - w, KERB, [2, 0, 0, 0]);
         patch(b.x - 1.6, b.x + 1.6, b.z0 + w, b.z1 - w, 0.06, [2, 0, 0, 0], null, 6);
         patch(b.x0 + w, b.x1 - w, b.z - 1.6, b.z + 1.6, 0.05, [2, 0, 0, 0], null, 6);
-      } else patch(b.x0, b.x1, b.z0, b.z1, KERB, [2, 0, 0, 0]);
+      } else patch(b.x0, b.x1, b.z0, b.z1, KERB, [2, b.x1 - b.x0, b.z1 - b.z0, b.i * 17 + b.j], (x, z) => [x - b.x0, z - b.z0]);
       // Kerbs.
       s.set('aRoad', 3, 0, 0, 0);
       const edge = (x0, z0, x1, z1) => {
@@ -292,7 +292,8 @@ export class City {
         for (let i = 0; i < n; i++) {
           const a = [x0 + ((x1 - x0) * i) / n, z0 + ((z1 - z0) * i) / n];
           const c = [x0 + ((x1 - x0) * (i + 1)) / n, z0 + ((z1 - z0) * (i + 1)) / n];
-          s.quad(this.spot(a[0], a[1], -0.3).toArray(), this.spot(c[0], c[1], -0.3).toArray(), this.spot(c[0], c[1], KERB).toArray(), this.spot(a[0], a[1], KERB).toArray());
+          const u = Math.hypot(a[0] - x0, a[1] - z0);
+          s.quad(this.spot(a[0], a[1], -0.3).toArray(), this.spot(c[0], c[1], -0.3).toArray(), this.spot(c[0], c[1], KERB).toArray(), this.spot(a[0], a[1], KERB).toArray(), [u, -0.3, u + Math.hypot(c[0] - a[0], c[1] - a[1]), KERB]);
         }
       };
       edge(b.x0, b.z1, b.x1, b.z1);
