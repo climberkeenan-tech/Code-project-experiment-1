@@ -702,8 +702,9 @@ export function streetMaterial(look, haze, night) {
           outgoingLight += mirrorAt(vHazeWorldPos, reflect(v, n), roughnessFactor) * mirrorShare(clamp(-dot(v, n), 0.0, 1.0), roughnessFactor, vec3(0.035)) * s.ao * mirrored * (1.0 - roadWet);
         }
         if (roadWet > 0.01 && uMirrorAt.w < 0.5) {
+          // Only the sky: the houses that would darken most of it are not known.
           float fres = 0.03 + 0.97 * pow(1.0 - clamp(-dot(v, above), 0.0, 1.0), 5.0);
-          outgoingLight += skyMirror(reflect(v, above), above) * fres * roadWet * 0.7 * townSky(townHere, 0.0);
+          outgoingLight += skyMirror(reflect(v, above), above) * min(fres, 0.3) * roadWet * 0.5 * townSky(townHere, 0.0);
         }
         #include <opaque_fragment>
         gl_FragColor.a = 1.0 - roadWet;`);

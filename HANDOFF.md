@@ -322,6 +322,12 @@ Veridian Prime. `near` is the one within 900 m, and only that one is built.
   below the picture's own detail. `coverUniforms`/`COVER_GLSL` are shared with
   the ground and the sea for cloud shadows, which fade out within 350 m.
 
+- **Hidden ground** (`skipWhere` in `world/hazeShader.js`): the logarithmic
+  depth buffer makes the card shade every surface in full, hidden or not. So
+  ground under a standing city (`material.userData.pave(site)`) and sea under
+  land are skipped by a branch at the top of the shader. This made a street
+  frame 43 % cheaper in the software renderer. ⚠️ A bare `discard` saves nothing.
+
 ## A11. Planet surfaces (rewritten in BUILD 41)
 
 The BUILD 29–37 forest (`ForestAssets`, `SurfaceScatter._buildForest`) is
