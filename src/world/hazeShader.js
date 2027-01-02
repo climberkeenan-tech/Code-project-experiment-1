@@ -23,7 +23,7 @@ import { MIRROR_PARS, mirrorUniforms } from '../core/post/LiveMirror.js';
 /**
  * @param {import('three').Material} material material to patch. Its userData may
  *   hold `townOffset` (see cityLight.js) and `live`: take fill light from the
- *   live mirror instead of the plain sky
+ *   live mirror instead of the plain sky, and `shine`: reflect it as well
  * @param {object} uniforms shared uniform refs owned by the Planet:
  *   uHazeColor {value: THREE.Color}
  *   uHazeDensity {value: number}    effective density, set per-frame
@@ -101,9 +101,9 @@ export function applyAtmosphericHaze(material, uniforms) {
         }
         #include <dithering_fragment>`,
       );
-    patchTownLight(shader, { offset: material.userData.townOffset, live: material.userData.live });
+    patchTownLight(shader, { offset: material.userData.townOffset, live: material.userData.live, shine: material.userData.shine });
   };
   // Distinct programs per haze-patched material.
-  const { townOffset, live } = material.userData;
-  material.customProgramCacheKey = () => `atmospheric-haze:${townOffset ?? ''}:${live ? 1 : 0}`;
+  const { townOffset, live, shine } = material.userData;
+  material.customProgramCacheKey = () => `atmospheric-haze:${townOffset ?? ''}:${live ? 1 : 0}:${shine ? 1 : 0}`;
 }

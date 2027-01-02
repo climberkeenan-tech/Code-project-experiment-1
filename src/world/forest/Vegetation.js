@@ -120,7 +120,7 @@ function buildKit(engine) {
   // sky never shows through a tree that is changing over.
   const r0m = (r0 + r0e) / 2;
   const r1m = (r1 + r1e) / 2;
-  const TINT = { fir: [1.0, 1.12, 0.82], leaf: [0.52, 0.66, 0.34], bark_fir: [0.95, 0.9, 0.86], bark_leaf: [0.9, 0.88, 0.84] };
+  const TINT = { fir: [1.0, 1.08, 0.9], leaf: [0.37, 0.56, 0.44], bark_fir: [0.95, 0.9, 0.86], bark_leaf: [0.9, 0.88, 0.84] };
 
   const part = (geometry, sheetName, kind, fade, extra = {}) => {
     const sheet = sheets[sheetName];
@@ -152,7 +152,7 @@ function buildKit(engine) {
       if (geo.leaf) {
         parts.push(part(geo.leaf, leafSheet, 'leaf', fade, {
           ...opts, bend: { ...bend, flutter: t.kind === 'broad' ? 0.035 : 0.018 },
-          through: t.kind === 'broad' ? [1.5, 1.7, 0.5] : [0.8, 1.0, 0.35],
+          through: t.kind === 'broad' ? [1.15, 1.3, 0.45] : [0.8, 1.0, 0.35],
         }));
       }
       return { geo, parts };
@@ -484,7 +484,7 @@ class PlanetVegetation {
         _q.premultiply(_spin);
         _m.compose(_pos, _q, _scale.set(pitch / g.pitch, tall, pitch / g.pitch));
         emit(0, _m,
-          0.115 + 0.15 * dry, 0.205 + 0.05 * dry - 0.03 * shade, 0.036 + 0.034 * dry,
+          0.1 + 0.15 * dry, 0.162 + 0.065 * dry - 0.025 * shade, 0.038 + 0.038 * dry,
           Math.min(1.15, cover));
       }
     }

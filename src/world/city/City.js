@@ -9,6 +9,7 @@ import { addSign, signMaterial } from './CitySigns.js';
 import { solidMaterial, streetMaterial, wallMaterial } from './cityMaterials.js';
 import { townLight } from './cityLight.js';
 import { CityTraffic } from './CityTraffic.js';
+import { StreetProps } from './StreetProps.js';
 import { Signals } from './Signals.js';
 import { CityCrowd } from './CityCrowd.js';
 import { vehicleClock } from './vehicles.js';
@@ -149,14 +150,14 @@ export class City {
     }
     for (const lamp of plan.lamps) this._lamp(lamp);
     await breathe();
-    for (const bench of plan.benches) this._bench(bench);
+    this.props = new StreetProps(this);
     this.signals = new Signals(this);
     this.signals.build();
     this._plaza();
     this._port();
     for (const p of plan.parks) this._park(p);
     await breathe();
-    for (const tree of plan.trees) this._addBox(tree.x, tree.z, 0.22, 0.22, 6);
+    for (const tree of plan.trees) this._treePit(tree);
 
     for (const sector of this.sectors.values()) {
       sector.meshes = [
@@ -326,14 +327,21 @@ export class City {
     this._addBox(x, z, 0.14, 0.14, 7);
   }
 
-  _bench({ x, z, yaw }) {
-    const s = this._small(x, z, yaw);
-    s.set('color', 0.3, 0.19, 0.1).set('aSurf', 0.8, 0, 0);
-    for (let i = 0; i < 3; i++) s.box(1.9, 0.05, 0.13, 0, 0.44, -0.18 + i * 0.16, 0, '');
-    for (let i = 0; i < 2; i++) s.box(1.9, 0.13, 0.04, 0, 0.6 + i * 0.18, 0.28, 0, '');
-    s.set('color', 0.05, 0.055, 0.06).set('aSurf', 0.5, 0.5, 0);
-    for (const e of [-0.8, 0.8]) { s.box(0.07, 0.44, 0.5, e, 0, 0.02); s.box(0.07, 0.5, 0.06, e, 0.4, 0.3); }
-    this._addBox(x, z, 0.95, 0.3, 0.5, yaw);
+  /** Trunk, and the square of soil it stands in under an iron grate. */
+  _treePit({ x, z }) {
+    this._addBox(x, z, 0.22, 0.22, 6);
+    const s = this._small(x, z);
+    s.set('color', 0.05, 0.036, 0.024).set('aSurf', 1, 0, 0);
+    s.box(1.5, 0.015, 1.5, 0, 0, 0);
+    s.set('color', 0.09, 0.075, 0.062).set('aSurf', 0.62, 0.5, 0);
+    for (const e of [-1, 1]) {
+      s.box(1.62, 0.035, 0.07, 0, 0, e * 0.78);
+      s.box(0.07, 0.035, 1.5, e * 0.78, 0, 0);
+      for (let i = 0; i < 4; i++) {
+        s.box(1.5, 0.028, 0.045, 0, 0, e * (0.66 - i * 0.09));
+        s.box(0.045, 0.03, 1.5, e * (0.66 - i * 0.2), 0, 0);
+      }
+    }
   }
 
   /** The square in the middle: a pool with a ring of light, steps and planters. */
@@ -591,6 +599,7 @@ export class City {
       for (const o of this.obstacles) traffic.hazards.push(o);
       traffic.update(step, _eye);
       crowd.update(step, _eye, me);
+      this.props.update(_eye);
       this.signals.update(step, traffic);
     }
     townLight.uTownOn.value = 1;
@@ -605,6 +614,7 @@ export class City {
     this.traffic?.dispose();
     this.crowd?.dispose();
     this.signals?.dispose();
+    this.props?.dispose();
     this.group.removeFromParent();
     this.group.traverse((o) => o.geometry?.dispose());
     for (const m of Object.values(this.materials ?? {})) m.dispose();

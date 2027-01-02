@@ -618,8 +618,8 @@ const STREET_MAIN = /* glsl */ `
     float fancy = step(4.9, edge) * step(0.3, hash1(vec2(vRoad.w, 2.0)));
     float stoneK = 1.0 - smoothstep(0.3 - px, 0.3 + px, edge);
     vec3 own;
-    if (fancy > 0.5) { s = scan(${SCAN.tiles}, vSpot); own = mix(vec3(0.13, 0.128, 0.125), uPaving * 0.42, 0.45); streetRough = clamp(s.rough, 0.35, 1.0); }
-    else { s = scan(${SCAN.slabs}, lot.x < lot.y ? vSpot.yx : vSpot); own = mix(vec3(0.26, 0.24, 0.212), uPaving * 0.62, 0.4); streetRough = clamp(s.rough, 0.5, 1.0); }
+    if (fancy > 0.5) { s = scan(${SCAN.tiles}, vSpot); own = mix(vec3(0.115, 0.114, 0.112), uPaving * 0.34, 0.4); streetRough = clamp(s.rough, 0.35, 1.0); }
+    else { s = scan(${SCAN.slabs}, lot.x < lot.y ? vSpot.yx : vSpot); own = mix(vec3(0.215, 0.203, 0.184), uPaving * 0.46, 0.4); streetRough = clamp(s.rough, 0.5, 1.0); }
     vec3 col = own * mix(vec3(dot(s.detail, vec3(0.34))), s.detail, 0.6);
     // No two slabs quite alike.
     vec2 slab = (fancy > 0.5 ? vSpot / 0.46 : (lot.x < lot.y ? vSpot.yx : vSpot) / vec2(0.6, 0.3));
@@ -628,7 +628,7 @@ const STREET_MAIN = /* glsl */ `
       Scan k = scanLoose(${SCAN.cast}, vSpot);
       float along = lot.x < lot.y ? vRoadUv.y : vRoadUv.x;
       float joint = smoothstep(0.012 + px, 0.005, abs(fract(along / 1.2) - 0.5) * 1.2) * calm;
-      col = mix(col, vec3(0.27, 0.262, 0.245) * k.detail * (1.0 - 0.55 * joint), stoneK);
+      col = mix(col, vec3(0.225, 0.219, 0.206) * k.detail * (1.0 - 0.55 * joint), stoneK);
       s.bump = mix(s.bump, k.bump, stoneK);
     }
     if (edge < 5.3 && vRoad.y > 1.0) { // steel drain between the city's paving and the lot's

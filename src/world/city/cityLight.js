@@ -65,7 +65,7 @@ export const TOWN_LIGHT_PARS = /* glsl */ `
 const SUN_LINE = 'getDirectionalLightInfo( directionalLight, directLight );';
 
 /** Patch a haze material's fragment shader so city light reaches it. */
-export function patchTownLight(shader, { offset = 0.5, live = false } = {}) {
+export function patchTownLight(shader, { offset = 0.5, live = false, shine = false } = {}) {
   Object.assign(shader.uniforms, townLight);
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(SUN_LINE, `${SUN_LINE}
@@ -93,7 +93,14 @@ export function patchTownLight(shader, { offset = 0.5, live = false } = {}) {
         }` : ''}
         reflectedLight.indirectDiffuse *= open;
         reflectedLight.indirectDiffuse += diffuseColor.rgb * townGlow(townHere, townHigh);
-      }`);
+      }
+      ${shine ? `if (mirrored > 0.0) {
+        vec3 v = normalize(vHazeWorldPos - cameraPosition);
+        vec3 n = inverseTransformDirection(normal, viewMatrix);
+        float rough = clamp(roughnessFactor + length(fwidth(n)) * 0.5, 0.0, 1.0);
+        reflectedLight.indirectSpecular += mirrored * mirrorAt(vHazeWorldPos, reflect(v, n), rough)
+          * mirrorShare(clamp(-dot(v, n), 0.0, 1.0), rough, mix(vec3(0.04), diffuseColor.rgb, metalnessFactor));
+      }` : ''}`);
 }
 
 /** The sky as polished things see it. Needs the haze uniforms. */

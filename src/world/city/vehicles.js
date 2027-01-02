@@ -226,6 +226,15 @@ export const loadVehicles = () => Promise.all([...new Set(Object.values(SCULPTED
 /** Time for flashing lights, shared by all vehicles. */
 export const vehicleClock = { value: 0 };
 
+const DUST = /* glsl */ `
+  {
+    vec2 q = vBody.zx * vec2(3.0, 5.0) + vTint.xy * 40.0;
+    float speck = sin(q.x + sin(q.y * 1.7)) * sin(q.y * 1.3 + vBody.y * 9.0) * 0.5 + 0.5;
+    road = smoothstep(0.85, 0.15, vBody.y + 0.12 * speck) * (0.25 + 0.45 * fract(vTint.g * 91.7 + vTint.b * 37.1));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.115, 0.095), road * 0.55);
+  }
+`;
+
 /**
  * Paint, glass and lights. Every mesh is instanced; `aTint` is the paint
  * colour, and its w how hard the vehicle brakes (+2: siren on).
@@ -245,9 +254,10 @@ function vehicleMaterial(haze, night, source, livery) {
     base(shader, renderer);
     Object.assign(shader.uniforms, own);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute vec4 aTint;\nuniform float uClock;\nvarying vec4 vTint;\n${source ? '' : 'attribute vec3 aSurf;\nattribute float aMark;\nvarying vec3 vSurf;'}`)
+      .replace('#include <common>', `#include <common>\nattribute vec4 aTint;\nuniform float uClock;\nvarying vec4 vTint;\nvarying vec3 vBody;\n${source ? '' : 'attribute vec3 aSurf;\nattribute float aMark;\nvarying vec3 vSurf;'}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vTint = aTint;
+        vBody = position;
         ${source ? '' : `vSurf = aSurf;
         float siren = step(1.5, aTint.w);
         if (aMark > 0.5 && aMark < 1.5) vColor.rgb = aTint.rgb;
@@ -257,7 +267,7 @@ function vehicleMaterial(haze, night, source, livery) {
           vSurf.z *= siren * step(beat, 0.5) * step(0.3, fract(beat * 6.0)) + 0.03;
         }`}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <clipping_planes_pars_fragment>', `#include <clipping_planes_pars_fragment>\nvarying vec4 vTint;\nuniform float uNight, uLiveryOn;\nuniform vec3 uLivery;\n${source ? 'vec3 carMask;' : 'varying vec3 vSurf;'}\n${SKY_MIRROR}`)
+      .replace('#include <clipping_planes_pars_fragment>', `#include <clipping_planes_pars_fragment>\nvarying vec4 vTint;\nvarying vec3 vBody;\nfloat road; // dust thrown up from the road, 0..1\nuniform float uNight, uLiveryOn;\nuniform vec3 uLivery;\n${source ? 'vec3 carMask;' : 'varying vec3 vSurf;'}\n${SKY_MIRROR}`)
       .replace('#include <opaque_fragment>', `
         {
           vec3 above = normalize(vHazeWorldPos - uPlanetCenter);
@@ -272,12 +282,14 @@ function vehicleMaterial(haze, night, source, livery) {
           vec3 sky = mix(uHazeAway * uHazeLow * 0.2 + townGlow(townHere, 0.0) * 0.25, skyMirror(r, above), open);
           ${source ? 'sky *= mix(0.35, 1.0, texelRoughness.r);' : ''}
           float face = clamp(-dot(v, n), 0.0, 1.0);
+          // Edges too fine for a pixel would sparkle.
+          float fine = clamp(roughnessFactor + length(fwidth(n)) * 0.7, 0.0, 1.0);
           vec3 shine = sky * (f0 + (1.0 - f0) * pow(1.0 - face, 5.0)) * g * g * 1.25;
           if (mirrored > 0.0) {
             // The real street, in the paint and again in the lacquer over it.
-            vec3 seen = mirrorAt(vHazeWorldPos, r, roughnessFactor) * mirrorShare(face, roughnessFactor, f0);
+            vec3 seen = mirrorAt(vHazeWorldPos, r, fine) * mirrorShare(face, fine, f0);
             float coat = roughnessFactor < 0.55 ? 0.04 + 0.96 * pow(1.0 - face, 5.0) : 0.0;
-            seen += mirrorAt(vHazeWorldPos, r, 0.04) * coat;
+            seen += mirrorAt(vHazeWorldPos, r, 0.04 + length(fwidth(n)) * 0.4) * coat;
             ${source ? 'seen *= mix(0.3, 1.0, texelRoughness.r);' : ''}
             shine = mix(shine, seen, mirrored);
           }
@@ -288,17 +300,29 @@ function vehicleMaterial(haze, night, source, livery) {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <map_fragment>', `#include <map_fragment>
           carMask = texture2D(emissiveMap, vEmissiveMapUv).rgb;
-          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vTint.rgb, uLivery, smoothstep(0.35, 0.65, carMask.g) * uLiveryOn) * (0.3 + 0.7 * texture2D(roughnessMap, vRoughnessMapUv).r), smoothstep(0.35, 0.65, carMask.r));`)
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vTint.rgb, uLivery, smoothstep(0.35, 0.65, carMask.g) * uLiveryOn) * (0.3 + 0.7 * texture2D(roughnessMap, vRoughnessMapUv).r), smoothstep(0.35, 0.65, carMask.r));
+          ${DUST}`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.85, road * 0.8);')
         .replace('#include <emissivemap_fragment>', `{
           vec3 c = diffuseColor.rgb;
           float red = step(c.g, c.r * 0.5);
           float brake = vTint.w - 2.0 * step(1.5, vTint.w);
-          totalEmissiveRadiance = c * smoothstep(0.3, 0.7, carMask.b) * mix(6.5, 2.4 + 6.0 * brake, red) * (0.35 + 0.75 * uNight);
+          totalEmissiveRadiance = c * smoothstep(0.3, 0.7, carMask.b) * mix(6.5, 2.4 + 6.0 * brake, red) * mix(0.13, 1.1, max(uNight, red * brake));
         }`);
     } else {
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <color_fragment>', 'diffuseColor.rgb = vColor * (vSurf.z > 0.0 ? 0.2 : 1.0);')
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = max(vSurf.x, 0.05);')
+        .replace('#include <color_fragment>', `diffuseColor.rgb = vColor * (vSurf.z > 0.0 ? 0.2 : 1.0);
+          // Seams between body panels, every metre and a half.
+          float seam = 1.0 - smoothstep(0.006, 0.012 + fwidth(vBody.z), abs(fract(vBody.z / 1.5) - 0.5) * 1.5);
+          if (vSurf.z <= 0.0 && vSurf.x > 0.1) diffuseColor.rgb *= 1.0 - 0.6 * seam * (1.0 - smoothstep(0.02, 0.1, fwidth(vBody.z)));
+          ${DUST}`)
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(max(vSurf.x, 0.05), 0.85, road * 0.8);')
+        .replace('#include <normal_fragment_maps>', `
+          if (vSurf.y > 0.5 || vSurf.x == 0.25) { // ribbed sides of a load
+            float rib = cos(vBody.z * 22.4) * (1.0 - smoothstep(0.05, 0.16, fwidth(vBody.z)));
+            vec3 along = dFdx(-vViewPosition) * dFdx(vBody.z) + dFdy(-vViewPosition) * dFdy(vBody.z);
+            normal = normalize(normal + along / max(length(along), 1e-9) * rib * 0.3);
+          }`)
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vSurf.y;')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vColor * vSurf.z * (0.35 + 0.75 * uNight);');
     }
