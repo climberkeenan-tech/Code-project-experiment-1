@@ -157,10 +157,36 @@ const BUILD = {
     const s = new Shape();
     const cab = (z) => { const w = along([[1.9, 1.16], [3.6, 1.2], [4.3, 0.98]], z); const t = along([[1.9, 2.75], [3.2, 2.7], [3.75, 2.2], [4.1, 1.35], [4.3, 1.0]], z); const b = 0.5; const h = t - b; return [[0, b], [w * 0.9, b], [w, b + h * 0.08], [w, b + h * 0.5], [w * 0.97, b + h * 0.86], [w * 0.88, b + h * 0.97], [0, b + h]]; };
     s.hull([1.9, 2.0, 2.6, 3.0, 3.2, 3.4, 3.6, 3.75, 3.9, 4.05, 4.2, 4.3], cab, (z, k) => (k < 1 ? 'black' : z > 3.18 && z < 3.95 && k >= 4 ? 'glass' : z > 2.55 && z < 3.3 && k === 3 ? 'glass' : z > 4.15 && z < 5 && k === 2 ? 'head' : z > 10 ? 'dark' : 'paint'));
-    s.box('dark', 1.5, 0.35, 6.6, 0, 0.5, -0.95);
+    // Chassis, tanks and steps.
+    for (const x of [-0.42, 0.42]) s.box('dark', 0.16, 0.3, 6.6, x, 0.56, -0.95);
+    for (const x of [-1, 1]) {
+      s.skin('metal');
+      s.box('metal', 0.42, 0.46, 1.25, x * 0.98, 0.42, 0.55);
+      s.box('black', 0.44, 0.48, 0.05, x * 0.98, 0.41, 0.3);
+      s.box('black', 0.44, 0.48, 0.05, x * 0.98, 0.41, 0.85);
+      s.box('dark', 0.5, 0.05, 0.5, x * 0.98, 0.42, 1.62);
+      // Mirrors and mud flaps.
+      s.box('black', 0.06, 0.05, 0.34, x * 1.3, 2.34, 3.25);
+      s.box('dark', 0.1, 0.52, 0.24, x * 1.42, 1.86, 3.38);
+      s.box('black', 0.5, 0.42, 0.03, x * 0.95, 0.24, -3.72);
+      s.box('black', 0.03, 0.34, 2.9, x * 1.2, 0.5, -1.55);
+      s.box('tail', 0.3, 0.14, 0.05, x * 0.95, 0.72, -4.33);
+      s.box('amber', 0.1, 0.07, 0.03, x * 1.14, 3.1, 1.62);
+      for (const z of [1.1, -0.4, -1.9, -3.4]) s.box('amber', 0.02, 0.05, 0.12, x * 1.262, 0.84, z);
+      for (const z of [3.1, -1.4, -3.2]) s.lifter(x * 0.9, 0.2, z, 0.42, 0.22);
+    }
+    // The load: a white box framed in aluminium, doors and bars at the back.
     const load = () => [[0, 0.9], [1.2, 0.9], [1.24, 0.95], [1.24, 3.2], [1.2, 3.25], [0, 3.27]];
-    s.hull([-4.28, -4.22, -3, -1.5, 0, 1.5, 1.6], load, (z, k) => (k === 2 && Math.abs(z) < 2.4 ? 'white' : 'metal'));
-    for (const x of [-1, 1]) { s.box('tail', 0.3, 0.14, 0.05, x * 0.95, 0.72, -4.28); for (const z of [3.1, -1.4, -3.2]) s.lifter(x * 0.9, 0.2, z, 0.42, 0.22); }
+    s.hull([-4.28, -4.1, -3, -1.5, 0, 1.42, 1.6], load, (z, k) => (z < -5 || z > 5 ? 'white' : k >= 3 || k < 2 ? 'metal' : z < -4.1 || z > 1.42 ? 'metal' : 'white'));
+    for (const x of [-1.26, 1.26]) { s.box('metal', 0.03, 0.14, 5.9, x, 0.92, -1.34); s.box('metal', 0.03, 0.1, 5.9, x, 3.1, -1.34); s.box('paint', 0.022, 0.42, 5.5, x, 1.18, -1.34); }
+    for (const x of [-0.95, -0.35, 0.35, 0.95]) s.box('metal', 0.045, 2.2, 0.05, x, 0.98, -4.31);
+    s.box('dark', 0.03, 2.3, 0.03, 0, 0.94, -4.29);
+    for (const x of [-0.65, 0.65]) s.box('metal', 0.5, 0.05, 0.06, x, 1.9, -4.32);
+    s.box('black', 2.3, 0.12, 0.1, 0, 0.5, -4.3);
+    // Wind deflector and cooling grille.
+    s.hull([1.92, 2.0, 2.3, 2.6, 2.9, 3.15], (z) => { const t = along([[1.92, 3.2], [2.3, 3.16], [3.15, 2.72]], z); const w = along([[1.92, 1.1], [3.15, 0.86]], z); return [[0, 2.66], [w, 2.66], [w, t - 0.08], [w - 0.1, t], [0, t + 0.02]]; }, (z) => (z < -5 ? 'black' : 'paint'));
+    for (let i = 0; i < 5; i++) s.box('black', 1.5, 0.05, 0.05, 0, 0.72 + i * 0.1, 4.28);
+    s.box('dark', 2.2, 0.26, 0.16, 0, 0.42, 4.26);
     return s;
   },
 };
@@ -307,7 +333,7 @@ function vehicleMaterial(haze, night, source, livery) {
           vec3 c = diffuseColor.rgb;
           float red = step(c.g, c.r * 0.5);
           float brake = vTint.w - 2.0 * step(1.5, vTint.w);
-          totalEmissiveRadiance = c * smoothstep(0.3, 0.7, carMask.b) * mix(6.5, 2.4 + 6.0 * brake, red) * mix(0.13, 1.1, max(uNight, red * brake));
+          totalEmissiveRadiance = c * smoothstep(0.3, 0.7, carMask.b) * mix(6.5, 2.4 + 6.0 * brake, red) * mix(mix(0.025, 0.13, red), 1.1, max(uNight, red * brake));
         }`);
     } else {
       shader.fragmentShader = shader.fragmentShader
@@ -318,13 +344,13 @@ function vehicleMaterial(haze, night, source, livery) {
           ${DUST}`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(max(vSurf.x, 0.05), 0.85, road * 0.8);')
         .replace('#include <normal_fragment_maps>', `
-          if (vSurf.y > 0.5 || vSurf.x == 0.25) { // ribbed sides of a load
+          if (vSurf.y < 0.1 && abs(vSurf.x - 0.25) < 0.01) { // ribbed sides of a load
             float rib = cos(vBody.z * 22.4) * (1.0 - smoothstep(0.05, 0.16, fwidth(vBody.z)));
             vec3 along = dFdx(-vViewPosition) * dFdx(vBody.z) + dFdy(-vViewPosition) * dFdy(vBody.z);
             normal = normalize(normal + along / max(length(along), 1e-9) * rib * 0.3);
           }`)
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vSurf.y;')
-        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vColor * vSurf.z * (0.35 + 0.75 * uNight);');
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vColor * vSurf.z * (0.08 + 1.02 * uNight);');
     }
   };
   m.customProgramCacheKey = () => (source ? 'city-car' : 'city-vehicle');

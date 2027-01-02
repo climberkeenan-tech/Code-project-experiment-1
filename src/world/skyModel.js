@@ -10,6 +10,8 @@ import * as THREE from 'three';
  */
 const AIR = 1.75; // scattering by air at sea level, per thickness, × scatter
 const REDDEN = 1.1; // how fast air dims direct sunlight, × scatter
+const OZONE = [0.022, 0.045, 0.002]; // high air takes yellow out of long paths: blue hours, rosy horizons
+const AGAIN = 0.13; // light that has already bounced about in the sky, which a low sun reddens little
 const DUST = 0.16;
 const AIR_SCALE = 0.30; // e-folding heights, in thicknesses
 const DUST_SCALE = 0.09;
@@ -26,7 +28,7 @@ export const SKY_GLSL = /* glsl */ `
   // Sunlight left after crossing the air above density d at sun height mu.
   vec3 sunThrough(vec3 scatter, float d, float mu) {
     float path = d * ${AIR_SCALE.toFixed(3)} / (max(mu, 0.0) + 0.075);
-    return exp(-(absorbed(scatter) * ${REDDEN.toFixed(3)} + 0.02) * path) * smoothstep(-0.2, 0.08, mu);
+    return exp(-(absorbed(scatter) * ${REDDEN.toFixed(3)} + 0.02) * path - vec3(${OZONE.join(', ')}) / (max(mu, 0.0) + 0.075)) * smoothstep(-0.2, 0.08, mu);
   }
   vec3 skyRadiance(vec3 ro, vec3 rd, float tNear, float tFar, vec3 center, float radius,
                    float thickness, vec3 sunDir, vec3 scatter) {
@@ -53,7 +55,8 @@ export const SKY_GLSL = /* glsl */ `
       vec3 total = a + m + 1e-5;
       vec3 stepThrough = exp(-total * len);
       vec3 sun = sunThrough(scatter, air, dot(p / r, sunDir));
-      lit += through * (1.0 - stepThrough) * (a * phaseAir + m * phaseDust) / total * sun;
+      float again = ${AGAIN.toFixed(3)} * smoothstep(-0.22, 0.3, dot(p / r, sunDir));
+      lit += through * (1.0 - stepThrough) * ((a * phaseAir + m * phaseDust) * sun + a * again) / total;
       through *= stepThrough;
     }
     // Night air is never quite black: a little blue from moons and stars.
@@ -70,8 +73,8 @@ export function sunThrough(scatter, density, mu, out) {
   const visible = x * x * (3 - 2 * x);
   const lo = Math.min(scatter.x, scatter.y, scatter.z);
   const hi = Math.max(scatter.x, scatter.y, scatter.z);
-  const pass = (s) => Math.exp(-(s * REDDEN + 0.02) * path) * visible;
-  return out.setRGB(pass(lo), pass(scatter.x + scatter.y + scatter.z - lo - hi), pass(hi));
+  const pass = (s, k) => Math.exp(-(s * REDDEN + 0.02) * path - OZONE[k] / (Math.max(mu, 0) + 0.075)) * visible;
+  return out.setRGB(pass(lo, 0), pass(scatter.x + scatter.y + scatter.z - lo - hi, 1), pass(hi, 2));
 }
 
 const _sun = new THREE.Color();
@@ -108,13 +111,15 @@ export function skyColor(d, up, rd, sunDir, out) {
     const h = Math.max(0, r - R) / H;
     const air = Math.exp(-h / AIR_SCALE);
     const m = DUST * Math.exp(-h / DUST_SCALE);
-    sunThrough(s, air, _p.dot(sunDir) / r, _sun);
+    const mu = _p.dot(sunDir) / r;
+    sunThrough(s, air, mu, _sun);
+    const again = AGAIN * THREE.MathUtils.smoothstep(mu, -0.22, 0.3);
     const sun = [_sun.r, _sun.g, _sun.b];
     for (let k = 0; k < 3; k++) {
       const a = scatter[k] * AIR * air;
       const total = a + m + 1e-5;
       const st = Math.exp(-total * len);
-      lit[k] += (through[k] * (1 - st) * (a * phaseAir + m * phaseDust) * sun[k]) / total;
+      lit[k] += (through[k] * (1 - st) * ((a * phaseAir + m * phaseDust) * sun[k] + a * again)) / total;
       through[k] *= st;
     }
   }

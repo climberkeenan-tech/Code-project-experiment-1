@@ -17,6 +17,12 @@ const LODS = 3;
 /** From the second body on, hair cards and the like are still drawn; badges aren't. */
 const DETAIL = /stetoskop|equipment/;
 
+/** Brightness of the cloth above and below the belt as painted; 1 for the women's layout; where her trousers end. */
+const CLOTH = {
+  engineer: [0.056, 0.035, 0, 0], guard: [0.053, 0.0075, 0, 0], medic: [0.518, 0.449, 0, 0], officer: [0.011, 0.0065, 0, 0], settler: [0.15, 0.038, 0, 0],
+  scientist: [0.515, 0.0075, 1, 0.4], scout: [0.0217, 0.08, 1, 0.43], trader: [0.07, 0.0075, 1, 0.47],
+};
+
 let lodFile = null;
 const lods = () => (lodFile ??= loadRetry(() => fetch('models-glb/people/lods.json').then((r) => {
   if (!r.ok) throw new Error(`lods.json: ${r.status}`);
@@ -218,6 +224,7 @@ export class CrowdBody {
     m.onBeforeCompile = (shader, renderer) => {
       base(shader, renderer);
       this._bones(shader);
+      shader.uniforms.uCloth = { value: new THREE.Vector4(...(CLOTH[this.name] ?? CLOTH.settler)) };
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>\n${PARS}\nvarying float vClothes;`)
         .replace('#include <beginnormal_vertex>', `${POSE}
@@ -225,19 +232,29 @@ export class CrowdBody {
           vec3 objectNormal = vec3(dot(boneA.xyz, normal), dot(boneB.xyz, normal), dot(boneC.xyz, normal));`)
         .replace('#include <begin_vertex>', PLACE);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vClothes;')
+        .replace('#include <common>', '#include <common>\nvarying float vClothes;\nuniform vec4 uCloth;')
         .replace('#include <map_fragment>', `#include <map_fragment>${clothes ? `
         {
-          // Everyone gets their own dye; bare hands and arms keep their colour.
-          vec3 c = diffuseColor.rgb;
-          float warm = (c.r - c.b) / max(c.r, 1e-3);
-          float skin = smoothstep(0.12, 0.3, warm) * (1.0 - smoothstep(0.72, 0.85, warm)) * step(c.g, c.r) * step(c.b, c.g + 0.02) * smoothstep(0.06, 0.16, c.r);
-          float h = vClothes * 6.2832;
-          float grey = dot(c, vec3(0.3, 0.55, 0.15));
-          float depth = fract(vClothes * 7.31);
-          vec3 dye = mix(vec3(1.0), 1.0 + 0.75 * cos(h + vec3(0.0, 2.09, 4.19)), 0.35 + 0.45 * fract(vClothes * 3.7));
-          diffuseColor.rgb = mix(mix(c, vec3(grey), 0.55) * dye * mix(0.45, 1.5, depth), c, skin);
-          diffuseColor.rgb = min(diffuseColor.rgb, mix(vec3(0.5), vec3(1.0), skin));
+          // Two in five wear the outfit as it was made. The rest get tops and
+          // trousers from a rack of ordinary colours; hands, shoes and
+          // whatever is much brighter than the cloth (shirts, badges) stay.
+          vec2 q = vec2(abs(vMapUv.x - 0.5), fract(vMapUv.y));
+          bool woman = uCloth.z > 0.5;
+          float hand = woman ? step(0.7, q.y) * step(0.14, q.x) : step(q.y, 0.2) * step(0.235, q.x);
+          float shoe = woman ? 0.0 : step(q.y, 0.27) * step(0.09, q.x) * step(q.x, 0.25);
+          float neck = woman ? step(q.x, 0.05) * step(0.42, q.y) * step(q.y, 0.56) : 0.0;
+          float legs = woman ? step(q.y, uCloth.w) * step(0.22, q.x) : step(0.555, q.y) * step(0.2, q.x);
+          float pick = fract(vClothes * (legs > 0.5 ? 53.17 : 17.31));
+          vec3 cloth = legs > 0.5
+            ? (pick < 0.3 ? vec3(0.018, 0.024, 0.042) : pick < 0.5 ? vec3(0.02) : pick < 0.66 ? vec3(0.2, 0.15, 0.095) : pick < 0.82 ? vec3(0.055, 0.075, 0.12) : vec3(0.06, 0.058, 0.045))
+            : (pick < 0.16 ? vec3(0.02, 0.03, 0.062) : pick < 0.3 ? vec3(0.03) : pick < 0.42 ? vec3(0.34, 0.33, 0.31) : pick < 0.53 ? vec3(0.055, 0.062, 0.032)
+              : pick < 0.63 ? vec3(0.11, 0.022, 0.022) : pick < 0.74 ? vec3(0.27, 0.19, 0.11) : pick < 0.84 ? vec3(0.15, 0.16, 0.17) : pick < 0.93 ? vec3(0.06, 0.11, 0.17) : vec3(0.3, 0.13, 0.035));
+          float shade = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15)) / (legs > 0.5 ? uCloth.y : uCloth.x);
+          float stay = max(max(hand, shoe), max(neck, smoothstep(2.2, 3.2, shade)));
+          stay = max(stay, step(fract(vClothes * 5.77), 0.4));
+          // White coats are only ever tinted, all over.
+          if (uCloth.x > 0.4) { stay = hand; cloth = vClothes < 0.45 ? vec3(0.62) : vClothes < 0.65 ? vec3(0.4, 0.47, 0.54) : vClothes < 0.85 ? vec3(0.5, 0.43, 0.34) : vec3(0.13, 0.17, 0.2); shade = dot(diffuseColor.rgb, vec3(0.34)) / uCloth.x; }
+          diffuseColor.rgb = mix(cloth * min(shade, 2.2), diffuseColor.rgb, stay);
         }` : ''}`);
     };
     m.customProgramCacheKey = () => `crowd-${clothes ? 'clothes' : 'other'}`;

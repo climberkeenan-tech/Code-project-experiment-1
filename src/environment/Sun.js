@@ -202,7 +202,7 @@ export class Sun {
 
         // Ground mist: thickest at dawn and dusk.
         const mist = Math.exp(-ctx.altitude / 30) * low;
-        air.uFog.value.x = mist * (1 - 0.72 * inTown) * d.hazeDensity * (0.0035 + 0.0085 * Math.exp(-Math.max(0, elevation) * 4.5));
+        air.uFog.value.x = mist * (1 - 0.72 * inTown) * d.hazeDensity * (0.0018 + 0.0095 * Math.exp(-Math.max(0, elevation) * 4.5));
         air.uGround.value = this._anchor.distanceTo(nearPlanet.group.position) - (this.game.mode === 'onfoot' ? 0 : ctx.altitude);
         air.uSunDir.value.copy(nearPlanet.sunDir);
         air.uMistSun.value.copy(this.light.color).multiplyScalar(this.light.intensity * 0.3);

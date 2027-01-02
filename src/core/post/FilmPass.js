@@ -45,7 +45,7 @@ const FILM_FRAG = /* glsl */ `
   // AgX response (Troy Sobotka's, in the Filament fit three.js uses). Bright
   // colours pale towards white as they do on film instead of turning neon.
   vec3 film(vec3 c) {
-    c = mat3(0.6274, 0.0691, 0.0164, 0.3293, 0.9195, 0.0880, 0.0433, 0.0113, 0.8956) * (c * 1.5);
+    c = mat3(0.6274, 0.0691, 0.0164, 0.3293, 0.9195, 0.0880, 0.0433, 0.0113, 0.8956) * (c * 1.75);
     c = mat3(0.856627153315983, 0.137318972929847, 0.11189821299995, 0.0951212405381588, 0.761241990602591, 0.0767994186031903, 0.0482516061458583, 0.101439036467562, 0.811302368396859) * c;
     c = clamp((log2(max(c, 1e-10)) + 12.47393) / 16.5, 0.0, 1.0);
     vec3 c2 = c * c, c4 = c2 * c2;
@@ -105,7 +105,7 @@ export class FilmPass extends Pass {
     });
     this._film = quad(FILM_FRAG, {
       tDiffuse: { value: null }, tExposure: { value: null }, uTexel: { value: new THREE.Vector2() },
-      uSaturation: { value: 1.28 }, uContrast: { value: 1.3 }, uSharpen: { value: mobile ? 0 : 0.55 }, uVignette: { value: 0.3 }, uSeed: { value: 0 },
+      uSaturation: { value: 1.36 }, uContrast: { value: 1.42 }, uSharpen: { value: mobile ? 0 : 0.55 }, uVignette: { value: 0.3 }, uSeed: { value: 0 },
     });
   }
 
