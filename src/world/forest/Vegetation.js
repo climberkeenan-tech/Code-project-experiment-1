@@ -120,7 +120,7 @@ function buildKit(engine) {
   // sky never shows through a tree that is changing over.
   const r0m = (r0 + r0e) / 2;
   const r1m = (r1 + r1e) / 2;
-  const TINT = { fir: [1.0, 1.08, 0.9], leaf: [0.37, 0.56, 0.44], bark_fir: [0.95, 0.9, 0.86], bark_leaf: [0.9, 0.88, 0.84] };
+  const TINT = { fir: [1.0, 1.08, 0.9], leaf: [0.37, 0.56, 0.44], bark_fir: [0.6, 0.63, 0.66], bark_leaf: [0.7, 0.72, 0.72] };
 
   const part = (geometry, sheetName, kind, fade, extra = {}) => {
     const sheet = sheets[sheetName];
@@ -182,7 +182,7 @@ function buildKit(engine) {
   }
   if (sheets.fir && sheets.bark_fir) {
     cover.sapling = [41, 52, 63].map((seed) => {
-      const geo = buildConifer({ seed, height: 2.6, crown: 0.05, reach: 0.3, detail: 1, whorls: 13, boughs: 6 });
+      const geo = buildConifer({ seed, height: 2.3, crown: 0.02, reach: 0.4, detail: 1, whorls: 17, boughs: 7 });
       const o = { shrink: true, bend: { sway: 0.05, flutter: 0.01, height: 2.6, push: 0.3 } };
       return [part(geo.bark, 'bark_fir', 'bark', coverFade, o), part(geo.leaf, 'fir', 'leaf', coverFade, { ...o, through: [0.9, 1.1, 0.4] })];
     });

@@ -127,15 +127,15 @@ const WATER = /* glsl */ `{
   // Clear over sand, dark over the deep.
   float d = max(vDepth, 0.0);
   float path = d * (1.0 + 0.8 * (1.0 - max(dot(seaV, seaUp), 0.0)));
-  vec3 shallow = vec3(0.045, 0.30, 0.29) + diffuse * 0.35;
-  diffuseColor.rgb = mix(shallow, diffuse, 1.0 - exp(-path * 0.13));
-  diffuseColor.a = 1.0 - exp(-path * 0.42);
+  vec3 shallow = vec3(0.022, 0.125, 0.118) + diffuse * 0.4;
+  diffuseColor.rgb = mix(shallow, diffuse, 1.0 - exp(-path * 0.16));
+  diffuseColor.a = 1.0 - exp(-path * 0.3);
 
   // Foam: lines that roll up the beach, and a few whitecaps in the gusts.
   float lace = near.a * 0.6 + mid.a * 0.4;
   float roll = sin(d * 4.2 + t * 0.9 + (mid.b - 0.5) * 7.0) * 0.5 + 0.5;
   float foam = smoothstep(1.25, 0.05, d) * smoothstep(0.55 - 0.4 * roll, 0.0, lace) * (0.35 + 0.65 * roll);
-  foam = max(foam, smoothstep(0.16, 0.0, d) * 0.7);
+  foam = max(foam, smoothstep(0.1, 0.0, d) * smoothstep(0.75, 0.2, lace) * 0.45);
   foam += smoothstep(0.80, 0.93, near.b * 0.45 + mid.b * 0.55 + gust * 0.12) * smoothstep(0.3, 0.05, near.a) * smoothstep(4.0, 12.0, d) * 0.7;
   foam *= exp(-seaFar / 700.0);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.87, 0.88), clamp(foam, 0.0, 1.0));
@@ -251,6 +251,9 @@ export function createSeaMaterial(descriptor, hazeUniforms, zenith) {
           float high = max(dot(bounce, seaUp), 0.0);
           float face = 0.5 + 0.5 * dot(bounce, uSunDirPlanet);
           vec3 mirrored = mix(mix(uHazeAway, uHazeSun, face * face * face), uSkyUp, pow(high, 0.5));
+          // Close by, what stands on the shore is in it too.
+          float held = mirrorHolds(vHazeWorldPos) * smoothstep(260.0, 90.0, seaFar);
+          if (held > 0.0) mirrored = mix(mirrored, mirrorAt(vHazeWorldPos, normalize(bounce + seaUp * max(0.02 - dot(bounce, seaUp), 0.0)), 0.06 + roughnessFactor * 0.6), held);
           float facing = clamp(dot(seaN, seaV), 0.0, 1.0);
           float spread = smoothstep(60.0, 3000.0, seaFar);
           float shine = 0.02 + (0.98 - 0.45 * spread) * pow(1.0 - max(facing, 0.05 + 0.1 * spread), 5.0);

@@ -32,6 +32,8 @@ const PARS = /* glsl */ `
   uniform sampler2DArray uTerrainSurface;
   uniform vec3 uLayerMean[7];
   uniform vec3 uTerrainCenter;
+  uniform vec3 uTerrainSun;
+  uniform float uShore; // radius of the water's edge; 0 where there is no water
   uniform float uNatural;
   uniform float uVegetated;
   uniform sampler2D uSea;
@@ -149,7 +151,23 @@ const SPLAT = /* glsl */ `
     vec3 mean = uLayerMean[i];
     vec3 detail = clamp(s.albedo.rgb / mean, 0.0, 3.2);
     vec3 natural = mean;
-    if (i == 0) natural = mix(vec3(0.112, 0.160, 0.042), vec3(0.205, 0.200, 0.078), smoothstep(0.42, 0.78, tN2));
+    if (i == 0) {
+      natural = mix(vec3(0.112, 0.160, 0.042), vec3(0.205, 0.200, 0.078), smoothstep(0.42, 0.78, tN2));
+      // Seen from further off a meadow is a patchwork: lush hollows, dry rises,
+      // bracken, and tussocks that shade each other.
+      float foot = max(length(tDx), length(tDy));
+      float lush = tNoise(tLocal * 0.019 + 41.0), fern = tNoise(tLocal * 0.031 + 83.0);
+      vec3 field = mix(natural, vec3(0.062, 0.108, 0.030), smoothstep(0.5, 0.78, lush) * 0.85);
+      field = mix(field, vec3(0.215, 0.185, 0.085), smoothstep(0.5, 0.2, lush) * 0.5 * smoothstep(0.35, 0.7, tN1 * 0.5 + tN3 * 0.5));
+      field = mix(field, vec3(0.120, 0.088, 0.042), smoothstep(0.66, 0.8, fern + (tN1 - 0.5) * 0.24) * 0.6);
+      float tuft = mix(tNoise(tLocal * 1.9), 0.5, smoothstep(0.12, 0.5, foot)), clump = mix(tNoise(tLocal * 0.62 + 5.0), 0.5, smoothstep(0.4, 1.6, foot));
+      field *= 0.52 + 0.58 * tuft + 0.4 * clump;
+      // Blades stand up: against the light they glow, along it they pale.
+      vec3 look = normalize(vTerrainWorld - cameraPosition);
+      float graze = pow(1.0 - abs(dot(look, tUp)), 3.0);
+      field *= 1.0 + graze * (0.35 + 0.5 * pow(max(dot(look, uTerrainSun), 0.0), 2.0));
+      natural = mix(natural, field, fMid);
+    }
     if (i == 1) natural = mix(vec3(0.118, 0.072, 0.034), vec3(0.165, 0.105, 0.050), tN2);
     if (i == 2) natural = mix(vec3(0.105, 0.078, 0.048), vec3(0.150, 0.115, 0.072), tN2);
     if (i == 3) natural = vec3(0.150, 0.125, 0.092);
@@ -168,6 +186,14 @@ const SPLAT = /* glsl */ `
   tAlbedo /= tTotal; tBump /= tTotal; tRough /= tTotal; tAo /= tTotal;
 
   tAlbedo *= 0.78 + 0.44 * mix(tPatch, tN3, 0.5 * fMid);
+  // Ground the water has just left: dark, and smooth enough to shine.
+  if (uShore > 0.0 && tDist < 900.0) {
+    float above = length(tLocal) - uShore - (tN1 - 0.5) * 0.35 - (tN2 - 0.5) * 0.5;
+    float damp = smoothstep(1.15, 0.25, above) * (1.0 - wSnow);
+    tAlbedo *= mix(vec3(1.0), vec3(0.43, 0.41, 0.39), damp);
+    tRough = mix(tRough, 0.42, damp * 0.8);
+    tBump *= 1.0 - 0.5 * damp;
+  }
   diffuseColor.rgb = tAlbedo;
 
   float bumpK = mix(1.15, 0.55, fFar);
@@ -218,6 +244,8 @@ export function createTerrainMaterial(descriptor, hazeUniforms) {
   const vegetated = descriptor.archetype === 'terran' || descriptor.archetype === 'ocean';
   const own = {
     uTerrainCenter: hazeUniforms.uPlanetCenter,
+    uTerrainSun: hazeUniforms.uSunDirPlanet,
+    uShore: { value: descriptor.hasOcean && seaKind(descriptor) === 'water' ? descriptor.radius + SEA_LEVEL : 0 },
     uNatural: { value: NATURAL[descriptor.archetype] ?? 0.1 },
     uVegetated: { value: vegetated ? 1 : 0 },
     uSea: { value: seaPattern() },
