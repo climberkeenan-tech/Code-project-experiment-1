@@ -148,13 +148,20 @@ export class Cities {
       _light.copy(light.position).sub(light.target.position).normalize();
       if (_light.dot(site.dir) < 0.02) _light.copy(planet.sunDir);
       if (_light.dot(site.dir) < 0.02) _light.addScaledVector(site.dir, 0.03 - _light.dot(site.dir)).normalize();
-      site.city.update(dt, 1 - THREE.MathUtils.smoothstep(sunUp, -0.04, 0.16), elapsed, _light);
       site.away = away;
+      const { me } = site.city;
+      me.here = onFoot && game.onfoot.planet === planet && away < 1500;
+      if (me.here) game.onfoot.driving.presence(site, me); else { me.x = me.z = 1e6; me.v = 0; }
+      site.city.update(dt, 1 - THREE.MathUtils.smoothstep(sunUp, -0.04, 0.16), elapsed, _light);
       if (away < NEAR) this.near = site;
       if (!site.discovered && away < 1500) {
         site.discovered = true;
         game.events.emit('poi:discovered', { site, title: site.name, subtitle: `City of ${planet.descriptor.name}` });
       }
+    }
+    if (this._talk > 0) {
+      this._talk -= dt;
+      if (this._talk <= 0 || game.mode !== 'onfoot') { this._talk = 0; game.events.emit('dialogue:end'); }
     }
     if (!this.sites.some((s) => s.city?.ready)) townLight.uTownOn.value = 0;
   }
@@ -165,6 +172,54 @@ export class Cities {
     if (site.city !== city) { city.dispose(); return; } // left again meanwhile
     site.planet.group.add(city.group);
     this.game.events.emit('city:raised', site);
+  }
+
+  /** Someone on the pavement within reach, on foot. */
+  personNear(world) {
+    const { crowd } = this.near?.city ?? {};
+    if (!crowd) return null;
+    const s = this.locate(this.near, world);
+    return s.h < 3 ? crowd.nearest(s.x, s.z, 1.9) : null;
+  }
+
+  talk(person) {
+    const { near } = this;
+    const text = near.city.crowd.talkTo(person);
+    this._talk = 6.5;
+    this.game.events.emit('dialogue:line', { name: person.name, title: `Citizen of ${near.name}`, text, color: 0x9fd8ff });
+  }
+
+  /** Cars are solid to someone on foot, and quick ones send them flying. */
+  jostle(a, dt) {
+    const { near } = this;
+    const { traffic } = near?.city ?? {};
+    if (!traffic) return;
+    const s = { ...this.locate(near, a.position) };
+    if (s.h > 30) return;
+    for (const list of [traffic.cars, traffic.extra ?? []]) {
+      for (const c of list) {
+        if (Math.abs(c.x - s.x) > 9 || Math.abs(c.z - s.z) > 9 || s.h > c.h + c.spec.size[1] - 0.3 || s.h < c.h - 2) continue;
+        const sin = Math.sin(c.yaw);
+        const cos = Math.cos(c.yaw);
+        const f = (s.x - c.x) * sin + (s.z - c.z) * cos;
+        const r = (s.x - c.x) * cos - (s.z - c.z) * sin;
+        const of = c.half + 0.38 - Math.abs(f);
+        const or = c.wide + 0.38 - Math.abs(r);
+        if (of <= 0 || or <= 0) continue;
+        const kf = of < or ? Math.sign(f) * of : 0;
+        const kr = of < or ? 0 : Math.sign(r) * or;
+        _v.copy(near.x).multiplyScalar(kf * sin + kr * cos).addScaledVector(near.z, kf * cos - kr * sin);
+        a.position.add(_v);
+        if (c.v > 4 && f > 0) {
+          _v.copy(near.x).multiplyScalar(sin).addScaledVector(near.z, cos);
+          a.velocity.addScaledVector(_v, c.v * 0.9 + 2);
+          a.vVel = Math.max(a.vVel, 4);
+          a.grounded = false;
+          this.game.events.emit('onfoot:bumped', c);
+        }
+      }
+    }
+    void dt;
   }
 
   /** Solid boxes around a world-space point. */

@@ -165,6 +165,7 @@ export class Input {
     if (e.code === 'KeyG' && !e.repeat) this.fleetQueued = true;
     // Fleet focus-fire: order escorts onto your current target.
     if (e.code === 'KeyF' && !e.repeat && this.mode === 'foot') this.torchQueued = true;
+    if (e.code === 'KeyH' && !e.repeat && this.mode === 'foot') this.callQueued = true;
     if (e.code === 'KeyV' && !e.repeat) {
       if (this.mode === 'foot') this.viewQueued = true;
       else this.fleetFocusQueued = true;
@@ -221,6 +222,13 @@ export class Input {
   consumeInteract() {
     const v = this.interactQueued;
     this.interactQueued = false;
+    return v;
+  }
+
+  /** Consume a press of "call the bike / sound the horn". */
+  consumeCall() {
+    const v = this.callQueued;
+    this.callQueued = false;
     return v;
   }
 

@@ -222,13 +222,17 @@ export function planCity(seed, archetype) {
     const b = cellAt(cellIndex(xs, x), cellIndex(zs, z));
     return b && x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 ? b : null;
   };
-  const roadAt = (x, z) => {
-    const i = cellIndex(xs, x);
-    const j = cellIndex(zs, z);
-    for (const di of [0, 1]) for (const dj of [0, 1]) if (cellAt(i - di, j - dj) || cellAt(i + di, j + dj) || cellAt(i - di, j + dj) || cellAt(i + di, j - dj)) return true;
+  const lineAt = (lines, v) => lines.findIndex((l) => Math.abs(v - l.at) < l.width / 2);
+  /** On a street or crossing that was really laid? */
+  const onRoad = (x, z) => {
+    const i = lineAt(xs, x);
+    const j = lineAt(zs, z);
+    if (i >= 0 && j >= 0) return crossing.has(`${i},${j}`);
+    if (i >= 0) { const k = cellIndex(zs, z); return !!(cellAt(i, k) || cellAt(i - 1, k)); }
+    if (j >= 0) { const k = cellIndex(xs, x); return !!(cellAt(k, j) || cellAt(k, j - 1)); }
     return false;
   };
-  const onRoad = (x, z) => xs.some((l) => Math.abs(x - l.at) < l.width / 2 && Math.abs(z) < edge) || zs.some((l) => Math.abs(z - l.at) < l.width / 2 && Math.abs(x) < edge);
+  plan.onRoad = onRoad;
   const pathOf = (b, x, z) => {
     const px = x - b.x;
     const pz = z - b.z;
@@ -239,7 +243,7 @@ export function planCity(seed, archetype) {
     const b = plan.blockAt(x, z);
     if (b) return b.kind === 'park' && x > b.x0 + SIDEWALK && x < b.x1 - SIDEWALK && z > b.z0 + SIDEWALK && z < b.z1 - SIDEWALK && !pathOf(b, x, z);
     if (Math.hypot(x, z) > edge + 30) return true;
-    return !(onRoad(x, z) && roadAt(x, z));
+    return !onRoad(x, z);
   };
   plan.pathOf = pathOf;
   /** How far the terrain is pushed down to lie hidden beneath the paving. */
@@ -247,7 +251,7 @@ export function planCity(seed, archetype) {
     if (Math.hypot(x, z) > edge + 30) return false;
     const b = plan.blockAt(x, z);
     if (b) return !(b.kind === 'park' && x > b.x0 + SIDEWALK && x < b.x1 - SIDEWALK && z > b.z0 + SIDEWALK && z < b.z1 - SIDEWALK);
-    return onRoad(x, z) && roadAt(x, z);
+    return onRoad(x, z);
   };
   /** Paving height above the levelled ground. */
   plan.floorAt = (x, z) => {

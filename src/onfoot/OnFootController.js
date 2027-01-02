@@ -3,6 +3,7 @@ import { YIELD } from '../economy/Rarity.js';
 import { clamp, damp, lerp } from '../core/math/noise.js';
 import { SurfaceScatter } from './SurfaceScatter.js';
 import { Explorer } from './Explorer.js';
+import { Driving } from './Driving.js';
 import { SEA_LEVEL, seaKind } from '../world/Sea.js';
 
 /**
@@ -67,6 +68,8 @@ export class OnFootController {
     };
     this.explorer = new Explorer(game.engine.scene);
     this.firstPerson = false;
+    /** Cars and the hoverbike. */
+    this.driving = new Driving(game, this);
     this._boom = BOOM;
     this._coyote = 0;
     /** Jetpack: fuel left 0..1, and how hard it burns. */
@@ -140,6 +143,21 @@ export class OnFootController {
       return;
     }
 
+    const call = game.input.consumeCall();
+    this.driving.idle(dt);
+    if (this.driving.car) {
+      const { driving } = this;
+      if (call) game.events.emit('drive:horn', driving.car);
+      if (game.input.consumeView()) this.firstPerson = !this.firstPerson;
+      driving.update(dt);
+      this.scatter?.update(dt, this.avatar.position);
+      this._updateBreath(dt);
+      const quick = driving.speed > 9 && !driving.flying;
+      this._emitPrompt(driving.flying && driving.height > 3 ? 'Press E — Bail out' : quick ? '' : 'Press E — Get out');
+      if (interact) driving.leave();
+      return;
+    }
+    if (call) this.driving.summon();
     this._walk(dt);
     this.scatter?.update(dt, this.avatar.position); // wildlife wanders/flees
     this._updateBreath(dt);
@@ -161,6 +179,8 @@ export class OnFootController {
     const distToShip = this._tmp.copy(player.position).distanceTo(this.avatar.position) - player.radius;
 
     const person = this.game.settlements?.personNear(this.avatar.position);
+    const ride = this.driving.offer();
+    const local = person || ride ? null : game.cities?.personNear(this.avatar.position);
 
     if (nearBag) {
       this._emitPrompt('Press E — Recover your ore');
@@ -168,6 +188,12 @@ export class OnFootController {
     } else if (person) {
       this._emitPrompt(game.settlements.promptFor(person));
       if (interact) game.settlements.talk(person);
+    } else if (ride) {
+      this._emitPrompt(this.driving.promptFor(ride));
+      if (interact) { this.driving.enter(ride); return; }
+    } else if (local) {
+      this._emitPrompt(`Press E — Talk to ${local.name}`);
+      if (interact) game.cities.talk(local);
     } else if (near) {
       this._emitPrompt(`Press E — Mine ${near.rock.rarity.name}`);
       if (interact) this._mine(near.rock);
@@ -335,6 +361,7 @@ export class OnFootController {
 
   _board() {
     const game = this.game;
+    this.driving.clear();
     this.explorer.hide();
     game.input.releasePointer();
     this._active = false;
@@ -468,6 +495,9 @@ export class OnFootController {
         }
       }
     }
+
+    this.game.cities?.jostle(a, dt);
+    this._local2.copy(a.position).sub(center);
 
     // Ground follow against the TRUE terrain (unclamped: under the ocean this
     // is the seabed, so you can wade in and swim instead of walking on water).

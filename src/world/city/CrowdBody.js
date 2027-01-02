@@ -1,0 +1,292 @@
+import * as THREE from 'three';
+import { loadRetry } from '../../core/loadRetry.js';
+import { applyAtmosphericHaze } from '../hazeShader.js';
+import { modelFile, peopleClips, spawnModel } from '../../life/LifeAssets.js';
+
+/**
+ * Many people for the price of a few: one civilian's motion clips are recorded
+ * once into a picture of bone positions, and the graphics card poses every
+ * instance from that. Each person is then only a place, a moment in a clip and
+ * a colour for their clothes.
+ */
+
+const RATE = 20; // recorded poses per second
+const LONGEST = 6; // seconds kept of a clip; its end is blended into its start
+const BLEND = 10; // poses of that blend
+const LODS = 3;
+/** From the second body on, hair cards and the like are still drawn; badges aren't. */
+const DETAIL = /stetoskop|equipment/;
+
+let lodFile = null;
+const lods = () => (lodFile ??= loadRetry(() => fetch('models-glb/people/lods.json').then((r) => {
+  if (!r.ok) throw new Error(`lods.json: ${r.status}`);
+  return r.json();
+})).catch(() => ({})));
+
+const unpack = (text) => {
+  const raw = atob(text);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return new Uint16Array(bytes.buffer);
+};
+
+const PARS = /* glsl */ `
+  attribute vec4 skinIndex;
+  attribute vec4 skinWeight;
+  attribute vec4 aAnim; // row of the pose, row of the one it leaves, share of that one, clothes
+  uniform sampler2D tBones;
+  uniform vec2 uBones;
+  vec4 boneA, boneB, boneC;
+  void addPose(float row, float share) {
+    float y = (row + 0.5) * uBones.y;
+    for (int i = 0; i < 4; i++) {
+      float w = skinWeight[i] * share;
+      if (w <= 0.0) continue;
+      float x = skinIndex[i] * 3.0 + 0.5;
+      boneA += w * texture2D(tBones, vec2(x * uBones.x, y));
+      boneB += w * texture2D(tBones, vec2((x + 1.0) * uBones.x, y));
+      boneC += w * texture2D(tBones, vec2((x + 2.0) * uBones.x, y));
+    }
+  }
+`;
+const POSE = /* glsl */ `
+  boneA = boneB = boneC = vec4(0.0);
+  addPose(aAnim.x, 1.0 - aAnim.z);
+  if (aAnim.z > 0.0) addPose(aAnim.y, aAnim.z);
+`;
+const PLACE = 'vec3 transformed = vec3(dot(boneA, vec4(position, 1.0)), dot(boneB, vec4(position, 1.0)), dot(boneC, vec4(position, 1.0)));';
+
+/** One kind of person, drawable many times over at three levels of detail. */
+export class CrowdBody {
+  /**
+   * @param {string} name model file in people/
+   * @param {string[]} clipNames
+   * @param {object} haze the planet's haze uniforms
+   * @param {number} count most of them at once
+   * @param {() => Promise<void>} breathe lets a frame through now and then
+   */
+  static async create(name, clipNames, haze, count, breathe) {
+    const file = modelFile(`people/${name}`);
+    const all = peopleClips();
+    if (!file || !all) return null;
+    const shorter = (await lods())[name] ?? {};
+    const self = new CrowdBody();
+    self.name = name;
+    self.capacity = count;
+    await self._record(name, clipNames.map((c) => all[c]), breathe);
+    self._build(file, shorter, haze, count);
+    return self;
+  }
+
+  async _record(name, clips, breathe) {
+    const { root, model } = spawnModel(`people/${name}`);
+    let skinned = null;
+    model.traverse((n) => { if (n.isSkinnedMesh) skinned ??= n; });
+    const { bones, boneInverses } = skinned.skeleton;
+    this.bones = bones.map((b) => b.name);
+    this.inverses = boneInverses;
+    this.clips = {};
+    let rows = 0;
+    for (const c of clips) {
+      const cut = c.duration > LONGEST + 1;
+      const duration = cut ? LONGEST : c.duration;
+      const n = Math.max(2, Math.round(duration * RATE));
+      this.clips[c.name] = { start: rows, n, duration, cut };
+      rows += n + 1;
+    }
+    const width = bones.length * 3;
+    const data = new Uint16Array(width * rows * 4);
+    const half = THREE.DataUtils.toHalfFloat;
+    const mixer = new THREE.AnimationMixer(model);
+    const m = new THREE.Matrix4();
+    for (const c of clips) {
+      const { start, n, duration, cut } = this.clips[c.name];
+      const lead = cut ? BLEND / RATE : 0;
+      mixer.stopAllAction();
+      mixer.clipAction(c).play();
+      const early = [];
+      for (let f = cut ? -BLEND : 0; f <= n; f++) {
+        mixer.setTime(lead + ((f === n ? 0 : f) / n) * duration);
+        root.updateMatrixWorld(true);
+        const t = cut && f >= n - BLEND && f < n ? (f - n + BLEND) / BLEND : 0;
+        for (let b = 0; b < bones.length; b++) {
+          m.multiplyMatrices(bones[b].matrixWorld, boneInverses[b]);
+          const e = m.elements;
+          if (f < 0) { early.push(m.clone()); continue; }
+          if (t) { const was = early[(f - n + BLEND) * bones.length + b].elements; for (let k = 0; k < 16; k++) e[k] += (was[k] - e[k]) * t; }
+          const o = ((start + f) * width + b * 3) * 4;
+          for (let r = 0; r < 3; r++) for (let k = 0; k < 4; k++) data[o + r * 4 + k] = half(e[k * 4 + r]);
+        }
+        if (f % 12 === 11) await breathe();
+      }
+    }
+    mixer.stopAllAction();
+    mixer.uncacheRoot(model);
+    this.texture = new THREE.DataTexture(data, width, rows, THREE.RGBAFormat, THREE.HalfFloatType);
+    this.texture.minFilter = this.texture.magFilter = THREE.LinearFilter;
+    this.texture.needsUpdate = true;
+    this.size = new THREE.Vector2(1 / width, 1 / rows);
+  }
+
+  /** Join the pieces that share a material, all in the first skin's space. */
+  _build(file, shorter, haze, count) {
+    const parts = new Map();
+    file.scene.traverse((mesh) => {
+      if (!mesh.isSkinnedMesh) return;
+      const link = file.parser.associations.get(mesh);
+      const key = mesh.material.name;
+      if (!parts.has(key)) parts.set(key, { material: mesh.material, pieces: [] });
+      parts.get(key).pieces.push({ mesh, lists: shorter[`${link?.meshes}:${link?.primitives ?? 0}`] });
+    });
+    this.levels = Array.from({ length: LODS }, () => {
+      const matrix = new THREE.InstancedBufferAttribute(new Float32Array(count * 16), 16).setUsage(THREE.DynamicDrawUsage);
+      const anim = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4).setUsage(THREE.DynamicDrawUsage);
+      return { matrix, anim, count: 0, meshes: [] };
+    });
+    this.group = new THREE.Group();
+    const v = new THREE.Vector3();
+    for (const { material, pieces } of parts.values()) {
+      const total = pieces.reduce((s, p) => s + p.mesh.geometry.attributes.position.count, 0);
+      const pos = new Float32Array(total * 3);
+      const nor = new Float32Array(total * 3);
+      const uv = new Float32Array(total * 2);
+      const si = new Uint16Array(total * 4);
+      const sw = new Float32Array(total * 4);
+      const index = Array.from({ length: LODS }, () => []);
+      let base = 0;
+      for (const { mesh, lists } of pieces) {
+        const g = mesh.geometry;
+        const { bones, boneInverses } = mesh.skeleton;
+        const first = this.bones.indexOf(bones[0].name);
+        const fix = this.inverses[first].clone().invert().multiply(boneInverses[0]);
+        const turn = new THREE.Matrix3().getNormalMatrix(fix);
+        const slot = bones.map((b) => Math.max(0, this.bones.indexOf(b.name)));
+        const a = g.attributes;
+        for (let i = 0; i < a.position.count; i++) {
+          v.fromBufferAttribute(a.position, i).applyMatrix4(fix).toArray(pos, (base + i) * 3);
+          v.fromBufferAttribute(a.normal, i).applyMatrix3(turn).normalize().toArray(nor, (base + i) * 3);
+          uv[(base + i) * 2] = a.uv.getX(i);
+          uv[(base + i) * 2 + 1] = a.uv.getY(i);
+          let sum = 0;
+          for (let k = 0; k < 4; k++) sum += a.skinWeight.getComponent(i, k);
+          for (let k = 0; k < 4; k++) {
+            si[(base + i) * 4 + k] = slot[a.skinIndex.getComponent(i, k)];
+            sw[(base + i) * 4 + k] = a.skinWeight.getComponent(i, k) / (sum || 1);
+          }
+        }
+        const full = g.index.array;
+        for (let l = 0; l < LODS; l++) for (const k of l && lists ? unpack(lists[l - 1]) : full) index[l].push(k + base);
+        base += a.position.count;
+      }
+      const shared = {
+        position: new THREE.BufferAttribute(pos, 3), normal: new THREE.BufferAttribute(nor, 3), uv: new THREE.BufferAttribute(uv, 2),
+        skinIndex: new THREE.BufferAttribute(si, 4), skinWeight: new THREE.BufferAttribute(sw, 4),
+      };
+      const look = this._material(material, haze);
+      const shadow = this._shadow(material);
+      for (let l = 0; l < LODS; l++) {
+        if (l > 0 && DETAIL.test(material.name)) continue;
+        const g = new THREE.BufferGeometry();
+        for (const [n, attr] of Object.entries(shared)) g.setAttribute(n, attr);
+        g.setAttribute('aAnim', this.levels[l].anim);
+        g.setIndex(index[l]);
+        const mesh = new THREE.InstancedMesh(g, look, 1);
+        mesh.instanceMatrix = this.levels[l].matrix;
+        mesh.customDepthMaterial = shadow;
+        mesh.castShadow = l < 2 && !/opacity/.test(material.name);
+        mesh.receiveShadow = true;
+        mesh.frustumCulled = false;
+        mesh.count = 0;
+        mesh.visible = false;
+        this.group.add(mesh);
+        this.levels[l].meshes.push(mesh);
+      }
+    }
+  }
+
+  _bones(shader) {
+    shader.uniforms.tBones = { value: this.texture };
+    shader.uniforms.uBones = { value: this.size };
+  }
+
+  _material(source, haze) {
+    const m = source.clone();
+    m.userData = {};
+    applyAtmosphericHaze(m, haze);
+    const base = m.onBeforeCompile;
+    const clothes = /body/.test(source.name);
+    m.onBeforeCompile = (shader, renderer) => {
+      base(shader, renderer);
+      this._bones(shader);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\n${PARS}\nvarying float vClothes;`)
+        .replace('#include <beginnormal_vertex>', `${POSE}
+          vClothes = aAnim.w;
+          vec3 objectNormal = vec3(dot(boneA.xyz, normal), dot(boneB.xyz, normal), dot(boneC.xyz, normal));`)
+        .replace('#include <begin_vertex>', PLACE);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vClothes;')
+        .replace('#include <map_fragment>', `#include <map_fragment>${clothes ? `
+        {
+          // Everyone gets their own dye; bare hands and arms keep their colour.
+          vec3 c = diffuseColor.rgb;
+          float warm = (c.r - c.b) / max(c.r, 1e-3);
+          float skin = smoothstep(0.12, 0.3, warm) * (1.0 - smoothstep(0.72, 0.85, warm)) * step(c.g, c.r) * step(c.b, c.g + 0.02) * smoothstep(0.06, 0.16, c.r);
+          float h = vClothes * 6.2832;
+          float grey = dot(c, vec3(0.3, 0.55, 0.15));
+          float depth = fract(vClothes * 7.31);
+          vec3 dye = mix(vec3(1.0), 1.0 + 0.75 * cos(h + vec3(0.0, 2.09, 4.19)), 0.35 + 0.45 * fract(vClothes * 3.7));
+          diffuseColor.rgb = mix(mix(c, vec3(grey), 0.55) * dye * mix(0.5, 1.9, depth), c, skin);
+        }` : ''}`);
+    };
+    m.customProgramCacheKey = () => `crowd-${clothes ? 'clothes' : 'other'}`;
+    return m;
+  }
+
+  _shadow(source) {
+    const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: source.alphaTest ? source.map : null, alphaTest: source.alphaTest });
+    m.onBeforeCompile = (shader) => {
+      this._bones(shader);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\n${PARS}`)
+        .replace('#include <begin_vertex>', `${POSE}\n${PLACE}`);
+    };
+    m.customProgramCacheKey = () => 'crowd-shadow';
+    return m;
+  }
+
+  clear() { for (const l of this.levels) l.count = 0; }
+
+  /** Row in the picture for a clip at `phase` 0..1 of its length. */
+  row(clip, phase) {
+    const c = this.clips[clip];
+    return c.start + (phase - Math.floor(phase)) * c.n;
+  }
+
+  put(level, matrix, row, was, mix, clothes) {
+    const l = this.levels[level];
+    if (l.count >= this.capacity) return;
+    matrix.toArray(l.matrix.array, l.count * 16);
+    const o = l.count * 4;
+    l.anim.array[o] = row;
+    l.anim.array[o + 1] = was;
+    l.anim.array[o + 2] = mix;
+    l.anim.array[o + 3] = clothes;
+    l.count++;
+  }
+
+  commit() {
+    for (const l of this.levels) {
+      for (const mesh of l.meshes) { mesh.count = l.count; mesh.visible = l.count > 0; }
+      if (!l.count) continue;
+      l.matrix.needsUpdate = true;
+      l.anim.needsUpdate = true;
+    }
+  }
+
+  dispose() {
+    this.group.removeFromParent();
+    this.texture.dispose();
+    for (const mesh of this.group.children) { mesh.geometry.dispose(); mesh.material.dispose(); mesh.customDepthMaterial.dispose(); }
+  }
+}

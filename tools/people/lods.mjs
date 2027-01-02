@@ -1,0 +1,8 @@
+// lods.mjs <out.json>: shorter triangle lists for the civilians over the same vertices, for people seen from afar.
+// Needs meshoptimizer, @gltf-transform/core, /extensions and sharp-free decoding beside it.
+import fs from 'fs'; import {NodeIO} from '@gltf-transform/core'; import {ALL_EXTENSIONS} from '@gltf-transform/extensions'; import {MeshoptDecoder,MeshoptSimplifier} from 'meshoptimizer';
+await Promise.all([MeshoptDecoder.ready,MeshoptSimplifier.ready]); const [,,dir,outFile]=process.argv; const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.decoder':MeshoptDecoder}); const out={};
+for(const name of ['settler','scout','engineer','medic','scientist','officer','trader','guard']){ const doc=await io.read(`${dir}/${name}.glb`); out[name]={}; const log=[];
+ for(const [mi,mesh] of doc.getRoot().listMeshes().entries()) for(const [pi,prim] of mesh.listPrimitives().entries()){ const mat=prim.getMaterial().getName(),acc=prim.getAttribute('POSITION'),n=acc.getCount(),P=new Float32Array(n*3),v=[]; for(let i=0;i<n;i++){acc.getElement(i,v);P.set(v,i*3);} const idx=new Uint32Array(prim.getIndices().getArray()); const lists=[.3,.1].map((k)=>{ const keep=/head/.test(mat)?k*.8:k; const [r]=MeshoptSimplifier.simplifySloppy&&k<.15?MeshoptSimplifier.simplify(idx,P,3,Math.round(idx.length*keep/3)*3,.12,['Prune']):MeshoptSimplifier.simplify(idx,P,3,Math.round(idx.length*keep/3)*3,.06,[]); return r; });
+  out[name][`${mi}:${pi}`]=lists.map(l=>Buffer.from(new Uint16Array(l).buffer).toString('base64')); log.push(`${mat} ${idx.length/3}→${lists.map(l=>l.length/3)}`); } console.log(name,log.join(' | ')); }
+fs.writeFileSync(outFile,JSON.stringify(out)); console.log((fs.statSync(outFile).size/1024).toFixed(0)+'KB');

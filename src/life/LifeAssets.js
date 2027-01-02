@@ -84,6 +84,12 @@ export function spawnModel(path) {
   return { root, model, bones };
 }
 
+/** The loaded file itself, or null while loading. */
+export function modelFile(path) {
+  if (!ready.has(path)) preload(path);
+  return ready.get(path) ?? null;
+}
+
 /** Motion clips by name, or null while loading. */
 export function peopleClips() {
   const gltf = ready.get('people/clips');

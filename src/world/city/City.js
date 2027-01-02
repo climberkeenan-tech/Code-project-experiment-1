@@ -7,6 +7,9 @@ import { Builder } from './towers.js';
 import { addSign, signMaterial } from './CitySigns.js';
 import { solidMaterial, streetMaterial, wallMaterial } from './cityMaterials.js';
 import { townLight } from './cityLight.js';
+import { CityTraffic } from './CityTraffic.js';
+import { CityCrowd } from './CityCrowd.js';
+import { vehicleClock } from './vehicles.js';
 
 /**
  * One city: raises everything on its plan, and keeps its light.
@@ -53,6 +56,9 @@ export class City {
     this.lamps = [];
     /** Solid boxes { local, box, r, height }, and a grid to find the near ones. */
     this.boxes = [];
+    /** The player as the city sees them, and things left in the road. */
+    this.me = { x: 1e6, z: 1e6, h: 0, vx: 0, vz: 0, v: 0, r: 0.4, half: 0.4, foot: true, here: false };
+    this.obstacles = [];
     this._grid = new Map();
     this.sectors = new Map();
     this.ready = false;
@@ -160,6 +166,8 @@ export class City {
     }
     await this._drawPlan(breathe);
     this._setUpSun();
+    this.traffic = new CityTraffic(this.game, this);
+    this.crowd = new CityCrowd(this.game, this);
     this.ready = true;
   }
 
@@ -194,6 +202,29 @@ export class City {
   /** Boxes around a spot on the plan. */
   boxesNear(x, z) {
     return this._grid.get(Math.floor(x / 32) * 1000 + Math.floor(z / 32)) ?? [];
+  }
+
+  /**
+   * How far a round thing (radius r, feet h metres up) at a spot has to move to
+   * be clear of everything solid, or null when it is.
+   */
+  pushOut(x, z, r, h = 0) {
+    let px = 0;
+    let pz = 0;
+    for (const b of this.boxesNear(x, z)) {
+      if (h > b.height - 0.5 || h < (b.box.under ?? -1)) continue;
+      const dx = x + px - b.x;
+      const dz = z + pz - b.z;
+      const c = Math.cos(b.yaw);
+      const s = Math.sin(b.yaw);
+      const u = dx * c - dz * s;
+      const w = dx * s + dz * c;
+      const ou = b.hx + r - Math.abs(u);
+      const ow = b.hz + r - Math.abs(w);
+      if (ou <= 0 || ow <= 0) continue;
+      if (ou < ow) { const k = Math.sign(u) * ou; px += c * k; pz -= s * k; } else { const k = Math.sign(w) * ow; px += s * k; pz += c * k; }
+    }
+    return px || pz ? { x: px, z: pz } : null;
   }
 
   /** Top of whatever stands at a spot, no higher than `below`. */
@@ -532,6 +563,7 @@ export class City {
     const eye = _v.copy(this.game.engine.camera.position);
     this.group.updateWorldMatrix(true, false);
     _inv.copy(this.group.matrixWorld).invert();
+    this.inverse = _inv;
     eye.applyMatrix4(_inv);
     for (const s of this.sectors.values()) {
       const far = eye.distanceTo(s.at);
@@ -539,6 +571,22 @@ export class City {
     }
     this.eye = (this.eye ?? new THREE.Vector3()).copy(eye);
     this._drawSun(_sun.copy(toLight).transformDirection(_inv));
+    vehicleClock.value = elapsed % 1000;
+    const up = this.radius + this.eye.y;
+    _eye.x = (this.eye.x / up) * this.radius;
+    _eye.z = (this.eye.z / up) * this.radius;
+    _eye.h = Math.hypot(this.eye.x, up, this.eye.z) - this.radius;
+    if (this.site.away < 1500) {
+      const step = Math.min(dt, 0.1);
+      const { me } = this;
+      const { traffic, crowd } = this;
+      traffic.hazards.length = 0;
+      if (me.here && me.h < 3) traffic.hazards.push({ x: me.x, z: me.z, r: me.foot ? 0.4 : me.r, me: true });
+      for (const p of crowd.people) if (p.road) traffic.hazards.push({ x: p.x, z: p.z, r: 0.35 });
+      for (const o of this.obstacles) traffic.hazards.push(o);
+      traffic.update(step, _eye);
+      crowd.update(step, _eye, me);
+    }
     townLight.uTownOn.value = 1;
     townLight.uTownFrame.value.copy(_inv);
     townLight.uTownSun.value.copy(this.sunMatrix);
@@ -548,6 +596,8 @@ export class City {
   }
 
   dispose() {
+    this.traffic?.dispose();
+    this.crowd?.dispose();
     this.group.removeFromParent();
     this.group.traverse((o) => o.geometry?.dispose());
     for (const m of Object.values(this.materials ?? {})) m.dispose();
@@ -563,4 +613,5 @@ const _x = new THREE.Vector3();
 const _y = new THREE.Vector3();
 const _z = new THREE.Vector3();
 const _sun = new THREE.Vector3();
+const _eye = { x: 0, z: 0, h: 0 };
 export { CITY_GROUND, planCity };
