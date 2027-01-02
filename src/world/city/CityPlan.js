@@ -250,7 +250,9 @@ export function planCity(seed, archetype) {
   plan.sunk = (x, z) => {
     if (Math.hypot(x, z) > edge + 30) return false;
     const b = plan.blockAt(x, z);
-    if (b) return !(b.kind === 'park' && x > b.x0 + SIDEWALK && x < b.x1 - SIDEWALK && z > b.z0 + SIDEWALK && z < b.z1 - SIDEWALK);
+    // A lawn runs on level under the kerb before it drops.
+    const lawn = SIDEWALK - 2.6;
+    if (b) return !(b.kind === 'park' && x > b.x0 + lawn && x < b.x1 - lawn && z > b.z0 + lawn && z < b.z1 - lawn);
     return onRoad(x, z);
   };
   /** Paving height above the levelled ground. */

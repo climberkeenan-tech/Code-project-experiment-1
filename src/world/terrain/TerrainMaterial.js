@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { applyAtmosphericHaze } from '../hazeShader.js';
+import { applyAtmosphericHaze, skipWhere } from '../hazeShader.js';
 import { getTerrainTextureUniforms } from './TerrainTextures.js';
 import { COVER_GLSL } from '../Clouds.js';
 import { SEA_LEVEL, seaKind, seaPattern } from '../Sea.js';
@@ -39,6 +39,9 @@ const PARS = /* glsl */ `
   uniform float uVegetated;
   uniform sampler2D uSea;
   uniform float uMolten; // radius of the lava sea; 0 where there is none
+  uniform sampler2D tPaved;  // 1 where a city's paving hides the ground
+  uniform mat3 uPavedAxes;   // the city's x, z and up
+  uniform vec2 uPavedSize;   // height of its streets; metres across the map, 0: no city
   varying vec4 vBiome;
   varying vec3 vTerrainWorld;
 
@@ -85,6 +88,14 @@ const PARS = /* glsl */ `
     return w / (w.x + w.y + w.z);
   }
 `;
+
+/** Is this ground out of sight under paving? */
+const UNDER_PAVING = /* glsl */ `
+  bool underPaving() {
+    if (uPavedSize.y <= 0.0) return false;
+    vec3 q = (vTerrainWorld - uTerrainCenter) * uPavedAxes;
+    return q.z > 0.0 && textureLod(tPaved, q.xy * uPavedSize.x / (q.z * uPavedSize.y) + 0.5, 0.0).r > 0.5;
+  }`;
 
 /** Runs in place of <color_fragment>; leaves tNormalW/tRough/tAo for later chunks. */
 const SPLAT = /* glsl */ `
@@ -230,6 +241,29 @@ const SPLAT = /* glsl */ `
   vec3 tNormalW = normalize(tGeoN + (tBump - tGeoN * dot(tBump, tGeoN)) * bumpK);
 `;
 
+const PAVED_TEXELS = 1024;
+const PAVED_STEP = 2; // metres
+
+/** Where the ground lies well inside the part lowered under the paving. */
+function pavedMap(plan) {
+  const n = PAVED_TEXELS;
+  const at = (i) => (i + 0.5 - n / 2) * PAVED_STEP;
+  const low = new Uint8Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) low[j * n + i] = plan.sunk(at(i), at(j)) ? 1 : 0;
+  // The ground comes up again in a slope around it: stay two texels clear.
+  const data = new Uint8Array(n * n);
+  for (let j = 2; j < n - 2; j++) {
+    for (let i = 2; i < n - 2; i++) {
+      let all = 1;
+      for (let b = -2; b <= 2 && all; b++) for (let a = -2; a <= 2; a++) all &= low[(j + b) * n + i + a];
+      data[j * n + i] = all * 255;
+    }
+  }
+  const map = new THREE.DataTexture(data, n, n, THREE.RedFormat);
+  map.needsUpdate = true;
+  return map;
+}
+
 /**
  * @param {import('../PlanetDescriptor.js').PlanetDescriptor} descriptor
  * @param {object} hazeUniforms shared per-planet haze uniforms
@@ -248,6 +282,9 @@ export function createTerrainMaterial(descriptor, hazeUniforms, cover) {
   const textures = getTerrainTextureUniforms();
   const vegetated = descriptor.archetype === 'terran' || descriptor.archetype === 'ocean';
   const own = {
+    tPaved: { value: null },
+    uPavedAxes: { value: new THREE.Matrix3() },
+    uPavedSize: { value: new THREE.Vector2() },
     uTerrainCenter: hazeUniforms.uPlanetCenter,
     uTerrainSun: hazeUniforms.uSunDirPlanet,
     uShore: { value: descriptor.hasOcean && seaKind(descriptor) === 'water' ? descriptor.radius + SEA_LEVEL : 0 },
@@ -255,6 +292,14 @@ export function createTerrainMaterial(descriptor, hazeUniforms, cover) {
     uVegetated: { value: vegetated ? 1 : 0 },
     uSea: { value: seaPattern() },
     uMolten: { value: descriptor.hasOcean && seaKind(descriptor) === 'lava' ? descriptor.radius + SEA_LEVEL : 0 },
+  };
+
+  /** Hardly shade the ground that a standing city covers; no site: all in full. */
+  material.userData.pave = (site) => {
+    own.tPaved.value?.dispose();
+    own.tPaved.value = site ? pavedMap(site.plan) : null;
+    own.uPavedSize.value.set(site?.radius ?? 0, site ? PAVED_TEXELS * PAVED_STEP : 0);
+    if (site) own.uPavedAxes.value.set(site.x.x, site.z.x, site.dir.x, site.x.y, site.z.y, site.dir.y, site.x.z, site.z.z, site.dir.z);
   };
 
   material.onBeforeCompile = (shader, renderer) => {
@@ -280,6 +325,12 @@ export function createTerrainMaterial(descriptor, hazeUniforms, cover) {
         reflectedLight.directDiffuse *= mix(1.0, tAo, 0.35);
         // Cloud shadows drift over the land; nearby it would show that plants have none.
         reflectedLight.directDiffuse *= mix(1.0, coverShade(tUp, uTerrainSun), smoothstep(350.0, 1400.0, tDist));`);
+    // Seen at a low angle there is a slit between lawn and kerb: shaded soil.
+    if (hazeHook) {
+      shader.fragmentShader = skipWhere(shader.fragmentShader, UNDER_PAVING, 'underPaving()', `
+        #include <logdepthbuf_fragment>
+        gl_FragColor = vec4(mix(vec3(0.1, 0.085, 0.05), vColor, 0.4) * dot(uHazeAway, vec3(0.3, 0.5, 0.2)), 1.0);`);
+    }
   };
   material.customProgramCacheKey = () => `terrain-splat:${descriptor.hasAtmosphere ? 'haze' : 'airless'}`;
   return material;

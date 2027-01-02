@@ -1,14 +1,14 @@
 # Starfall Frontier — Complete Developer Handoff
 
 _The **single, current** handoff for everything built so far. **Current build:
-BUILD 42.** Development branch `claude/handoff-md-verify-uxi68e`;
+BUILD 43.** Development branch `claude/handoff-md-verify-uxi68e`;
 every published build is also pushed to the default branch
 `claude/3d-space-exploration-game-ogrezx`, whose workflow publishes to
 `gh-pages`. This file has three parts:_
 
 - **PART A — The complete game**: everything that exists right now, by topic,
   with current numbers. Read this to understand the game.
-- **PART B — Build-by-build history** (base game → BUILD 42): the full
+- **PART B — Build-by-build history** (base game → BUILD 43): the full
   changelog with per-build rationale and the playtest quotes that drove it.
 - **PART C — Deep architecture reference**: the code-level documentation
   (ship system, services, save schema, event catalogue…). Written around
@@ -29,7 +29,8 @@ descend through atmospheres to planet surfaces **with no loading screens**,
 walk on foot, mine, trade, fight, command fleets, raid the enemy fortress —
 through photo-scanned forests, and visit towns whose people talk, trade and
 give out work (BUILD 41), and through living cities with cars, police, raider
-camps and a twelve-mission story (BUILD 42).
+camps and a twelve-mission story (BUILD 42), drawn from photo scans and lit
+like a photograph (BUILD 43).
 
 **Publish ritual** (how every build reaches the player): bump the build stamp
 in `src/ui/Screens.js` → `npm run build` → zip `dist/` to
@@ -300,6 +301,27 @@ Veridian Prime. `near` is the one within 900 m, and only that one is built.
 - **XP**: city jobs give √cr × 6, story missions √cr × 4. All twelve missions
   together reach about level 10, so the SF-20 stays the only ship unlocked there.
 
+## A10d. How the picture is made (BUILD 43)
+
+- **Scans**: `world/scanLayers.js` packs photo scans into texture arrays; the
+  city set is `world/city/cityScans.js` (`scan`, `scanLoose`, `scanLean` in
+  GLSL), also used by `ship/hullMaterial.js` for plated, painted hulls.
+- **Live mirror** (`core/post/LiveMirror.js`): a 128² cube map around the
+  camera, one side refreshed per frame, off in space and on phones. Only meshes
+  given to `showInMirror` are in it. Materials take its light with
+  `userData.live` and its reflection with `userData.shine`.
+  ⚠️ Set `userData` BEFORE `applyAtmosphericHaze`, which replaces
+  `onBeforeCompile` and the cache key. After a jump from day to night it needs
+  six frames or more to catch up.
+- **Street objects** (`world/city/StreetProps.js`): scanned models near the
+  camera in a near and a far version, solid through `city._addBox`.
+- **Film response** (`core/post/FilmPass.js`): AgX, so that bright colours pale
+  as on film. ⚠️ Judge colours in the game, not in the source pictures.
+- **Clouds** (`world/Clouds.js`): one day of satellite weather
+  (`public/textures/sky/`), turned or mirrored per planet, with noise only
+  below the picture's own detail. `coverUniforms`/`COVER_GLSL` are shared with
+  the ground and the sea for cloud shadows, which fade out within 350 m.
+
 ## A11. Planet surfaces (rewritten in BUILD 41)
 
 The BUILD 29–37 forest (`ForestAssets`, `SurfaceScatter._buildForest`) is
@@ -456,6 +478,7 @@ hoverbike · F torch · V first/third person · T shop.
 | 40 | **paced progression**: XP sqrt-scaled (kills 8·√cr, missions 6·√reward, ore 2·√value) + steeper curve 28·(L−1)^1.8 — level 10 unlocks the SF-20 ONLY (one apex bounty used to jump ~50 levels); save v5 discards v4's credit-inflated xp |
 | 41 | **the overhaul**: scanned ground, grown forests, real seas, sky and light model · third-person explorer, animals, weather · three towns with people, jobs and traffic · squad AI with finite reserves · title scene, first-flight goals, HUD and phone layout |
 | 42 | **the cities**: a skyline on every world with air · traffic, crowds, driving and flying · Wardens with wanted stars · cabs, couriers, races · combat on foot, raider camps · a twelve-mission story · our own space suit, swimming, jetpack · plants that are solid and don't flicker |
+| 43 | **photoreal**: streets, walls and hulls in photo scans · windows with depth · a live mirror for paint, glass and puddles · scanned street objects · film response, air and twilight · clouds from a real day of satellite weather, with shadows |
 
 Full details for every build: PART B below.
 
@@ -1236,6 +1259,23 @@ colliders**; every other species had loaded fine.
   after landing because the hull hops on its gear; and `W` alone could not take
   off, so there is now a vertical take-off (`Universe._takeOff`).
 - Save: new key `story`; older saves load unchanged.
+
+### BUILD 43 — photoreal (playtest: "I love it I really want to work on art
+### and graphics. The goal is photorealism.")
+
+An art build; no rule of the game changed.
+
+- **City**: asphalt, paving, brick, stone, plaster and concrete from photo
+  scans; windows set into the walls with sills and shade; hydrants, benches,
+  café tables, bins, boxes and planters as scanned objects; trees in iron
+  grates; rebuilt lorries; people in ordinary clothes; neon rests by day.
+- **Light**: a live mirror of the street in paint, glass, visors and puddles;
+  AgX film response; clearer air close by; twilight that stays blue (ozone and
+  multiple scattering in the sky model).
+- **Nature**: patchier meadows, calmer leaves, clear shallows over wet sand.
+- **Space**: clouds from real satellite weather that shade land and sea, deep
+  water that is almost black from orbit, the veil of air over the ground.
+- **Ships**: hulls read as painted plates instead of poured chrome.
 
 ### Local dev + browser-only play
 **`LOCAL_DEV.md`** + a **`run.command`** launcher let a Mac run the game locally

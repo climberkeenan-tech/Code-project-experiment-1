@@ -13,8 +13,17 @@ compressed with meshopt.
 | rocks and deadwood, `public/models-glb/props/` | rock_moss_set_01, rock_moss_set_02, namaqualand_boulder_05, moon_rock_01, moon_rock_03, dead_tree_trunk_02, tree_stump_02, dry_branches_medium_01 |
 | desert trees, `public/models-glb/trees/` | quiver_tree_02 (`quiver.glb`), dead_quiver_trunk (`snag.glb`) |
 | towns, `public/textures/town/` and `public/models-glb/town/` | concrete_floor_worn_001, container_side, Barrel_01, plastic_crate_02, old_military_crate, portable_generator, exterior_aircon_unit, utility_box_02, small_lpg_tank, metal_tool_chest, outdoor_table_chair_set_01, planter_box_01, industrial_pastic_container, concrete_road_barrier_02 |
+| city streets, walls and ship hulls, `public/textures/city/` | asphalt_02, asphalt_04, concrete_pavement, granite_tile, red_bricks_04, concrete_wall_008, stone_tile_wall, painted_plaster_wall, blue_metal_plate, granular_concrete, gravel_embedded_concrete |
+| street objects, `public/models-glb/street/` | fire_hydrant (Gonçalo Felício), modular_street_seating (Stuart Attenborrow), utility_box_01, outdoor_table_chair_set_01, potted_plant_04 (James Ray Cock), trashbag (Benny Weimer), cardboard_box_01 (Rahul Chaudhary), standing_chalkboard_01 (ParzivalCG), potted_plant_01, potted_plant_02 (Rico Cilliers), metal_trash_can (GurJas Studios) |
 
 The hull panels in `public/textures/town/hull_*.webp` were drawn for this game.
+
+## Clouds (`public/textures/sky/`), public domain
+
+Cloud cover extracted from a true-colour picture of the Earth on 23 September
+2019 by the VIIRS instrument on Suomi NPP. We acknowledge the use of imagery
+provided by services from NASA's Global Imagery Browse Services (GIBS), part of
+NASA's Earth Observing System Data and Information System (EOSDIS).
 
 ## Microsoft Rocketbox (github.com/microsoft/Microsoft-Rocketbox), MIT
 

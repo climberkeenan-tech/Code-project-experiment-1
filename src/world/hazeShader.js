@@ -119,3 +119,13 @@ export function applyAtmosphericHaze(material, uniforms) {
   const { townOffset, live, shine } = material.userData;
   material.customProgramCacheKey = () => `atmospheric-haze:${townOffset ?? ''}:${live ? 1 : 0}:${shine ? 1 : 0}`;
 }
+
+/**
+ * A fragment shader that does no work where `test` holds. With a logarithmic
+ * depth buffer the card shades every surface in full, hidden or not, and a
+ * plain `discard` at the top may still run the rest. `instead`: cheap shading.
+ */
+export function skipWhere(fragmentShader, pars, test, instead = 'discard;') {
+  return `${fragmentShader.replace('void main() {', `${pars}\nvoid shade() {`)}
+    void main() { if (${test}) { ${instead} } else { shade(); } }`;
+}

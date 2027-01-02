@@ -57,7 +57,7 @@ export class Screens {
         </div>
         <div class="title-controls" data-el="controlList">${this._controls()}</div>
       </div>
-      <div class="build-tag">BUILD 42 — the cities</div>
+      <div class="build-tag">BUILD 43 — photoreal</div>
     `;
     this.root.appendChild(el);
     this.root.classList.add('at-title');

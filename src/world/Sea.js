@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { COVER_GLSL } from './Clouds.js';
-import { applyAtmosphericHaze } from './hazeShader.js';
+import { applyAtmosphericHaze, skipWhere } from './hazeShader.js';
 
 /**
  * The surface of a planet's sea: open water, a frozen sheet, or lava.
@@ -272,6 +272,8 @@ export function createSeaMaterial(descriptor, hazeUniforms, zenith, cover) {
           ${water ? `diffuseColor.a = gl_FrontFacing ? clamp(diffuseColor.a + shine * smoothstep(0.0, 0.5, vDepth), 0.0, 0.995) : 0.55;` : ''}
         }
         #include <opaque_fragment>`);
+    // Patches reach inland, under the ground.
+    shader.fragmentShader = skipWhere(shader.fragmentShader, '', 'vDepth < -1.5');
   };
   material.customProgramCacheKey = () => `sea-${kind}`;
   return material;

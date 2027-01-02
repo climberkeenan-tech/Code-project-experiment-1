@@ -139,6 +139,7 @@ export class Cities {
         this.leave?.(site);
         site.city.dispose();
         site.city = null;
+        planet.terrain.material.userData.pave(null);
         continue;
       }
       if (!site.city.ready) continue;
@@ -171,6 +172,7 @@ export class Cities {
     await city.build();
     if (site.city !== city) { city.dispose(); return; } // left again meanwhile
     site.planet.group.add(city.group);
+    site.planet.terrain.material.userData.pave(site);
     this.game.events.emit('city:raised', site);
   }
 
