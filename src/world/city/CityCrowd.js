@@ -13,7 +13,7 @@ import { CrowdBody } from './CrowdBody.js';
 const WOMEN = new Set(['scientist', 'scout', 'trader']);
 const CLIPS = { m: ['walk', 'idle', 'look', 'talk', 'listen', 'run', 'wave'], f: ['f_walk', 'f_idle', 'look', 'f_talk', 'listen', 'run', 'wave'] };
 const PACE = { walk: 1.4, f_walk: 1.29, run: 3.07 };
-const KEEP = 150; // metres around the viewer that are populated
+const KEEP = 118; // metres around the viewer that are populated
 const INSET = 3; // of a corner from the kerb
 const _m = new THREE.Matrix4();
 const _v = new THREE.Vector3();
@@ -63,7 +63,7 @@ export class CityCrowd {
 
   async _load() {
     const names = this.mobile ? ['settler', 'scout', 'engineer', 'trader', 'officer'] : ['settler', 'scout', 'engineer', 'scientist', 'officer', 'trader', 'medic', 'guard'];
-    const n = this.mobile ? 34 : 92;
+    const n = this.mobile ? 38 : 136;
     await preload('people/clips', ...names.map((m) => `people/${m}`));
     let since = performance.now();
     const breathe = async () => { if (performance.now() - since > 5) { await new Promise((r) => setTimeout(r, 0)); since = performance.now(); } };
@@ -206,7 +206,7 @@ export class CityCrowd {
   scare(x, z, r) {
     for (const p of this.people) {
       const d = Math.hypot(p.x - x, p.z - z);
-      if (d > r) continue;
+      if (d > r || p.held) continue;
       p.fear = this.rng.range(4, 8);
       p.fx = x;
       p.fz = z;
@@ -214,6 +214,45 @@ export class CityCrowd {
       p.state = 'flee';
       p.talking = 0;
     }
+  }
+
+  /** Someone waits at the kerb, waving for a lift. */
+  hail(at, road) {
+    const p = this.people.filter((q) => !q.held && !(q.talking > 0)).sort((a, b) => Math.hypot(b.x - at.x, b.z - at.z) - Math.hypot(a.x - at.x, a.z - at.z))[0];
+    if (!p) return null;
+    Object.assign(p, { held: true, state: 'hail', x: at.x, z: at.z, h: KERB, v: 0, group: null, fear: 0, yaw: Math.atan2(road.x - at.x, road.z - at.z) });
+    return p;
+  }
+
+  /** They get in: out of sight for now. */
+  board(p) { if (p) { p.state = 'gone'; p.x = p.z = 1e6; } }
+
+  /** They get out here and go their way. */
+  alight(p, at) {
+    if (!p) return;
+    Object.assign(p, { held: false, x: at.x, z: at.z, h: KERB, v: 0 });
+    this._resume(p);
+  }
+
+  release(p) { if (p?.held) { p.held = false; if (p.state !== 'gone') this._resume(p); } }
+
+  /** Whoever sat in a car that is being taken gets out and runs. */
+  driverOut(car) {
+    const p = this.people.filter((q) => !q.held).sort((a, b) => Math.hypot(b.x - car.x, b.z - car.z) - Math.hypot(a.x - car.x, a.z - car.z))[0];
+    if (!p || car.parked) return;
+    p.x = car.x + Math.cos(car.yaw) * (car.wide + 0.6);
+    p.z = car.z - Math.sin(car.yaw) * (car.wide + 0.6);
+    p.h = Math.max(0, car.h);
+    p.v = 2;
+    p.yaw = car.yaw + Math.PI / 2;
+    this.scare(car.x, car.z, 3.5);
+  }
+
+  _resume(p) {
+    p.goal = this.corners.reduce((best, c) => (Math.hypot(c.x - p.x, c.z - p.z) < Math.hypot(best.x - p.x, best.z - p.z) ? c : best));
+    p.state = 'walk';
+    p.turn ??= 0;
+    this._aim(p, p.goal);
   }
 
   /** The person within reach, for talking to. */
@@ -246,9 +285,9 @@ export class CityCrowd {
     for (const b of this.bodies) b.clear();
     if (eye.h > 190) { for (const b of this.bodies) b.commit(); return; }
     // Everyone too far away steps in again somewhere nearer, out of close view.
-    const idle = people.filter((p) => Math.hypot(p.x - eye.x, p.z - eye.z) > KEEP);
+    const idle = people.filter((p) => !p.held && Math.hypot(p.x - eye.x, p.z - eye.z) > KEEP);
     if (idle.length && Math.hypot(eye.x, eye.z) < 620) {
-      const r0 = this.fresh ? 7 : 75;
+      const r0 = this.fresh ? 7 : 62;
       let k = 0;
       while (k < idle.length) {
         const n = rng.chance(0.3) ? Math.min(rng.int(1, 3), idle.length - k) : 0;
@@ -297,15 +336,15 @@ export class CityCrowd {
       } else clip = 'look';
       p.stay -= dt;
       if (p.stay < 0) { p.state = 'walk'; p.turn = rng.int(0, 1); this._aim(p, p.goal); }
-    } else if (p.state === 'flee') {
+    } else if (p.state === 'hail') {
+      clip = 'wave';
+    } else if (p.state === 'gone') return;
+    else if (p.state === 'flee') {
       p.fear -= dt;
       face = Math.atan2(p.x - p.fx, p.z - p.fz) + Math.sin(this.time * 0.7 + p.clothes * 50) * 0.35;
       want = 4.4;
       if (p.fear <= 0) {
-        p.goal = this.corners.reduce((best, c) => (Math.hypot(c.x - p.x, c.z - p.z) < Math.hypot(best.x - p.x, best.z - p.z) ? c : best));
-        p.state = 'walk';
-        p.turn ??= 0;
-        this._aim(p, p.goal);
+        this._resume(p);
       }
     }
     // Out of the way of a car bearing down on them.

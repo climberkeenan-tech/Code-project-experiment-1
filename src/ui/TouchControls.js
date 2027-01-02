@@ -40,6 +40,7 @@ export class TouchControls {
       <button class="touch-btn jump" data-btn="jump">Jump</button>
       <button class="touch-btn torch" data-btn="torch">Light</button>
       <button class="touch-btn view" data-btn="view">View</button>
+      <button class="touch-btn call" data-btn="call">Bike</button>
     `;
     root.appendChild(this.layer);
 
@@ -113,7 +114,7 @@ export class TouchControls {
       ['interact', 'interactQueued'], ['counter', 'counterQueued'],
       ['warp', 'warpQueued'], ['navcycle', 'warpCycleQueued'],
       ['land', 'landQueued'], ['fleet', 'fleetQueued'],
-      ['focus', 'fleetFocusQueued'], ['torch', 'torchQueued'], ['view', 'viewQueued'],
+      ['focus', 'fleetFocusQueued'], ['torch', 'torchQueued'], ['view', 'viewQueued'], ['call', 'callQueued'],
     ]) {
       const btn = this.layer.querySelector(`[data-btn="${name}"]`);
       btn.addEventListener('pointerdown', (e) => {
@@ -133,6 +134,12 @@ export class TouchControls {
     if (!layer.classList.contains('enabled')) return;
     const ctx = game.universe?.playerContext ?? {};
     const show = (name, on) => layer.classList.toggle(name, !!on);
+    const driving = !!game.onfoot?.driving.car;
+    if (driving !== this._driving) {
+      this._driving = driving;
+      layer.querySelector('[data-btn="jump"]').textContent = driving ? 'Lift' : 'Jump';
+      layer.classList.toggle('driving', driving);
+    }
     const verb = this._prompt.split('— ')[1]?.split(' ')[0];
     show('can-use', verb);
     const label = USE_LABELS[verb] ?? verb ?? 'Use';

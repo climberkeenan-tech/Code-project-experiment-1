@@ -8,6 +8,7 @@ import { addSign, signMaterial } from './CitySigns.js';
 import { solidMaterial, streetMaterial, wallMaterial } from './cityMaterials.js';
 import { townLight } from './cityLight.js';
 import { CityTraffic } from './CityTraffic.js';
+import { Signals } from './Signals.js';
 import { CityCrowd } from './CityCrowd.js';
 import { vehicleClock } from './vehicles.js';
 
@@ -148,6 +149,8 @@ export class City {
     for (const lamp of plan.lamps) this._lamp(lamp);
     await breathe();
     for (const bench of plan.benches) this._bench(bench);
+    this.signals = new Signals(this);
+    this.signals.build();
     this._plaza();
     this._port();
     for (const p of plan.parks) this._park(p);
@@ -586,6 +589,7 @@ export class City {
       for (const o of this.obstacles) traffic.hazards.push(o);
       traffic.update(step, _eye);
       crowd.update(step, _eye, me);
+      this.signals.update(step, traffic);
     }
     townLight.uTownOn.value = 1;
     townLight.uTownFrame.value.copy(_inv);
@@ -598,6 +602,7 @@ export class City {
   dispose() {
     this.traffic?.dispose();
     this.crowd?.dispose();
+    this.signals?.dispose();
     this.group.removeFromParent();
     this.group.traverse((o) => o.geometry?.dispose());
     for (const m of Object.values(this.materials ?? {})) m.dispose();

@@ -591,6 +591,9 @@
   bottom: calc(14px + var(--safe-b));
 }
 .touch-btn.navcycle, .touch-btn.view, .touch-btn.focus { left: calc(186px + var(--safe-l)); }
+.touch-btn.call { display: none; width: 56px; height: 56px; font-size: 9.5px; letter-spacing: 0.1em; left: calc(122px + var(--safe-l)); bottom: calc(78px + var(--safe-b)); color: #8fe1b0; border-color: rgba(143, 225, 176, 0.4); }
+.touch-layer.foot:not(.driving) .call { display: flex; }
+.touch-layer.driving .torch { display: none; }
 .touch-btn.fleet, .touch-btn.focus { bottom: calc(78px + var(--safe-b)); }
 .touch-btn.land { color: #8fe1b0; border-color: rgba(143, 225, 176, 0.4); }
 .touch-btn.focus { color: var(--hud-warn); border-color: rgba(255, 180, 84, 0.4); }
@@ -623,6 +626,7 @@
   .in-space.can-land .land { left: calc(140px + var(--safe-l)); }
   .touch-btn.fleet, .touch-btn.focus { left: calc(12px + var(--safe-l)); bottom: calc(214px + var(--safe-b)); }
   .touch-btn.focus { left: calc(76px + var(--safe-l)); }
+  .touch-btn.call { left: calc(12px + var(--safe-l)); bottom: calc(214px + var(--safe-b)); }
   .touch .hud-meters { left: calc(12px + var(--safe-l)); right: calc(12px + var(--safe-r)); bottom: calc(290px + var(--safe-b)); }
 }
 
@@ -1053,3 +1057,72 @@
   padding: 3px;
 }
 
+
+/* ---------- city: map, speed, stars, tasks ---------- */
+
+.city-hud { position: absolute; inset: 0; display: none; }
+.city-hud.visible { display: block; }
+.in-city .hud-radar { display: none; }
+.ch-map {
+  position: absolute;
+  left: calc(16px + var(--safe-l));
+  bottom: calc(16px + var(--safe-b));
+  width: 176px;
+  height: 176px;
+  display: none;
+}
+.in-city .ch-map { display: block; }
+.ch-map canvas { width: 100%; height: 100%; border-radius: 50%; box-shadow: 0 0 0 2px rgba(6, 12, 20, 0.75), 0 0 0 3px rgba(230, 240, 250, 0.35), 0 6px 22px rgba(0, 0, 0, 0.45); }
+.ch-map b { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: #fff; background: rgba(6, 12, 20, 0.85); border-radius: 50%; }
+.ch-drive { position: absolute; left: calc(212px + var(--safe-l)); bottom: calc(20px + var(--safe-b)); display: none; color: #f2f6f8; }
+.driving .ch-drive { display: block; }
+.hud:not(.in-city) .ch-drive { left: calc(18px + var(--safe-l)); }
+.ch-speed { font-weight: 300; line-height: 0.9; }
+.ch-speed span { font-size: 54px; letter-spacing: -0.02em; }
+.ch-speed small { margin-left: 6px; font-size: 14px; opacity: 0.8; }
+.ch-car { margin-top: 5px; font-size: 14px; }
+.ch-wear { width: 120px; height: 3px; margin-top: 7px; background: rgba(6, 12, 20, 0.6); }
+.ch-wear div { height: 100%; width: 100%; background: #9dffb0; }
+
+.ch-stars { position: absolute; top: calc(14px + var(--safe-t)); left: 50%; transform: translateX(-50%); text-align: center; opacity: 0; transition: opacity 0.3s ease; white-space: nowrap; }
+.ch-stars.visible { opacity: 1; }
+.ch-stars span { margin: 0 2px; font-size: 30px; line-height: 1; color: rgba(10, 16, 24, 0.55); }
+.ch-stars span.on { color: #fff; text-shadow: 0 0 2px #000, 0 2px 8px rgba(0, 0, 0, 0.7); }
+.ch-stars i { display: block; margin-top: 2px; font-style: normal; font-size: 13px; color: #ffb9a3; }
+.ch-stars.search span.on { animation: alert-blink 0.7s linear infinite; }
+.ch-stars.pop { animation: star-pop 0.5s ease; }
+@keyframes star-pop { 0% { transform: translateX(-50%) scale(1.6); } 100% { transform: translateX(-50%) scale(1); } }
+
+.ch-place { position: absolute; right: calc(22px + var(--safe-r)); bottom: calc(24px + var(--safe-b)); text-align: right; color: #fff; display: none; }
+.ch-place.visible { display: block; }
+.ch-place b { display: block; font-size: 62px; font-weight: 700; font-style: italic; line-height: 0.95; }
+.ch-place small { font-size: 15px; }
+.ch-count { position: absolute; left: 50%; top: 36%; transform: translate(-50%, -50%); font-size: 130px; font-weight: 700; font-style: italic; color: #fff; opacity: 0; }
+.ch-count.pop { animation: count-pop 0.95s ease-out; }
+@keyframes count-pop { 0% { opacity: 1; transform: translate(-50%, -50%) scale(1.5); } 25% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -50%) scale(0.9); } }
+
+.ch-aim { position: absolute; left: 0; top: 0; opacity: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; color: #ffd479; }
+.ch-aim span { width: 14px; height: 14px; background: #ffc53d; transform: rotate(45deg); box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.6); }
+.ch-aim b { font-size: 13px; font-weight: 600; }
+
+.ch-hold { position: absolute; left: 50%; bottom: calc(168px + var(--safe-b)); transform: translateX(-50%); width: 220px; text-align: center; opacity: 0; color: #ffb9a3; font-size: 14px; }
+.ch-hold div { height: 4px; margin-top: 5px; background: rgba(6, 12, 20, 0.7); }
+.ch-hold i { display: block; height: 100%; width: 0; background: #ff5d6c; }
+
+.city-task .ch-timer { width: 200px; height: 4px; margin-top: 7px; background: rgba(6, 12, 20, 0.7); }
+.city-task .ch-timer div { height: 100%; }
+
+.touch .ch-map { left: auto; right: calc(12px + var(--safe-r)); bottom: auto; top: calc(84px + var(--safe-t)); width: 112px; height: 112px; }
+.touch .ch-map b { display: none; }
+.touch .in-city .hud-toasts { top: calc(206px + var(--safe-t)); }
+.touch .ch-drive, .touch .hud:not(.in-city) .ch-drive { left: 50%; bottom: calc(12px + var(--safe-b)); transform: translateX(-50%); text-align: center; }
+.touch .ch-speed span { font-size: 38px; }
+.touch .ch-wear { margin-inline: auto; }
+.touch .ch-place { right: auto; left: 50%; bottom: auto; top: calc(48px + var(--safe-t)); transform: translateX(-50%); text-align: center; }
+.touch .ch-place b { font-size: 34px; }
+.touch .ch-stars span { font-size: 22px; }
+.trade-fab.in-city { left: calc(212px + var(--safe-l)); bottom: calc(18px + var(--safe-b)); }
+.trade-fab.in-city.driving { display: none; }
+.touch .trade-fab.in-city, .trade-fab.in-city.touching { left: calc(12px + var(--safe-l)); bottom: calc(14px + var(--safe-b)); }
+.on-foot .hud-banner .title { letter-spacing: 0.06em; text-transform: none; font-weight: 600; color: #fff; }
+.on-foot .hud-banner .subtitle { letter-spacing: 0.02em; text-transform: none; font-size: 15px; color: #e6eef3; opacity: 1; }

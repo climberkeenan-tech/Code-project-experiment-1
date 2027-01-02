@@ -264,6 +264,20 @@ export class TargetOverlay {
   /** Settlements on the planet you're at: a name and distance to steer by. */
   _drawTowns(ctx, game) {
     const cam = game.engine.camera;
+    // Cities first: their names keep the room.
+    for (const site of game.cities?.sites ?? []) {
+      const at = game.cities.position(site, this._toObj, 0, 0, 120);
+      const dist = at.distanceTo(cam.position);
+      if (dist < 750 || dist > site.planet.radius * 3.4) continue;
+      const p = this._screen(at, cam);
+      if (!p.onScreen) continue;
+      const over = this._fwd.copy(cam.position).sub(at).normalize().dot(site.dir) > -0.02;
+      const style = `rgba(255, 150, 205, ${over ? 0.95 : 0.4})`;
+      ctx.fillStyle = style;
+      for (const [dx, h] of [[-6, 7], [-1.5, 13], [3, 9]]) ctx.fillRect(p.x + dx, p.y + 5 - h, 3.5, h);
+      const far = dist > 1000 ? `${(dist / 1000).toFixed(1)} km` : `${Math.round(dist)} m`;
+      this._label(ctx, p.x, p.y - 18, `${site.name} · ${far}`, style, 0);
+    }
     for (const site of game.settlements?.sites ?? []) {
       if (!site.town) continue;
       const at = game.settlements.position(site, this._toObj).addScaledVector(site.dir, 30); // the mast

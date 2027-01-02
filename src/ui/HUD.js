@@ -355,7 +355,7 @@ export class HUD {
       this.el.classList.add('on-foot');
       const help = this.game.input.touchActive
         ? 'left stick to move · right stick to look'
-        : 'WASD move · Shift sprint · Space jump · V change view';
+        : 'WASD move · Shift sprint · Space jump, hold to fly · H call your hoverbike · V view';
       this.showBanner(planet.descriptor.name, help, 4.5);
     });
     game.events.on('onfoot:left', () => {

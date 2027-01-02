@@ -139,6 +139,10 @@ export class Weather {
         // Nothing lives out at sea, and nothing floats under it.
         if ((wanted === 'seeds' || wanted === 'fireflies') && ground < 1.5) wanted = null;
         if (onFoot && game.onfoot.eyeUnder) wanted = null;
+        if (wanted === 'fireflies' && game.cities?.near) {
+          const s = game.cities.locate(game.cities.near, camera.position);
+          if (Math.hypot(s.x, s.z) < 440) wanted = null; // street lamps drown them out
+        }
       }
     }
     // One kind fades out before the next begins.

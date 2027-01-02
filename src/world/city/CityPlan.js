@@ -19,7 +19,7 @@ export const SHOP_FLOOR = 4.8;
 export const LOOKS = {
   terran: {
     walls: [0xd9d6cf, 0xc9c3b6, 0xe6e4df, 0xb9b2a6, 0x9fa4a8, 0xa8785e, 0xcbb79a], glass: [0.62, 0.78, 0.86], accent: 0x2f7fd6, neon: [0x39c6ff, 0xff5a8a, 0xffc24a, 0x6bffb0],
-    peak: 205, trees: 1, types: { firOpen: 1, broadWide: 5, broadTall: 4 }, towers: { glass: 5, twist: 2, taper: 2, round: 2, twin: 1, deco: 1, blades: 3, hex: 1 }, lit: 0.55, paving: 0xb5b0a6,
+    peak: 205, trees: 1, types: { broadWide: 5, broadTall: 4 }, towers: { glass: 5, twist: 2, taper: 2, round: 2, twin: 1, deco: 1, blades: 3, hex: 1 }, lit: 0.55, paving: 0xb5b0a6,
   },
   ocean: {
     walls: [0xf0f1ee, 0xe3e8e8, 0xd7dedf, 0xc7d4d6, 0xf2ece0], glass: [0.5, 0.82, 0.86], accent: 0x12a5a0, neon: [0x2fe6e0, 0xff7a59, 0xfff0a0, 0x6aa8ff],

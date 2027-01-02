@@ -236,7 +236,8 @@ export class CrowdBody {
           float grey = dot(c, vec3(0.3, 0.55, 0.15));
           float depth = fract(vClothes * 7.31);
           vec3 dye = mix(vec3(1.0), 1.0 + 0.75 * cos(h + vec3(0.0, 2.09, 4.19)), 0.35 + 0.45 * fract(vClothes * 3.7));
-          diffuseColor.rgb = mix(mix(c, vec3(grey), 0.55) * dye * mix(0.5, 1.9, depth), c, skin);
+          diffuseColor.rgb = mix(mix(c, vec3(grey), 0.55) * dye * mix(0.45, 1.5, depth), c, skin);
+          diffuseColor.rgb = min(diffuseColor.rgb, mix(vec3(0.5), vec3(1.0), skin));
         }` : ''}`);
     };
     m.customProgramCacheKey = () => `crowd-${clothes ? 'clothes' : 'other'}`;

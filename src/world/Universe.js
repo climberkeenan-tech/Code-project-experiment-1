@@ -91,9 +91,12 @@ export class Universe {
 
     // Precise altitude only when near enough to matter.
     const sphericalAlt = planet.getAltitudeSpherical(player.position);
-    const altitude = sphericalAlt < planet.descriptor.relief + 900
+    let altitude = sphericalAlt < planet.descriptor.relief + 900
       ? planet.getAltitude(player.position)
       : sphericalAlt;
+    // Over a city, roofs are ground too.
+    const roof = altitude < 500 ? game.cities?.roofUnder(player.position, player.radius) : null;
+    if (roof && roof.h - roof.top < altitude) altitude = roof.h - roof.top;
 
     const wasInAtmosphere = context.inAtmosphere;
     const density = planet.getAtmosphereDensity(player.position);
@@ -144,6 +147,8 @@ export class Universe {
       this._resolveGroundHit(player, planet, altitude, true);
     }
 
+    if (roof && player.alive) this._hitWalls(player);
+
     // --- Landed check: resting on a surface at a COMPLETE stop ---
     // (No atmosphere requirement: airless worlds are walkable too. You can't
     // hop out of a ship that's still moving — per playtest.)
@@ -157,6 +162,26 @@ export class Universe {
       context.groundedPlanet = grounded ? planet : null;
       game.events.emit(grounded ? 'player:can-disembark' : 'player:cannot-disembark', planet);
     }
+  }
+
+  /** Towers are solid: glance off, or crash. */
+  _hitWalls(ship) {
+    const { game } = this;
+    const out = game.cities.wayOut(ship.position, ship.radius * 0.7, this._normal);
+    if (!out) return;
+    ship.position.add(out);
+    out.normalize();
+    const into = -ship.velocity.dot(out);
+    if (into <= 0) return;
+    ship.velocity.addScaledVector(out, into * 1.35);
+    if (into < 5) return;
+    game.events.emit('camera:shake', clamp(into / 90, 0.12, 0.9));
+    game.audio.playNoise({ duration: 0.45, gain: Math.min(0.6, 0.15 + into / 160), filterFreq: 900, filterEnd: 80 });
+    if (into < 22 || ship.autolanding) return;
+    const damage = (into - 22) * 0.6;
+    const result = ship.applyDamage(damage);
+    game.events.emit('player:hit', { damage });
+    if (result.destroyed) game.events.emit('ship:destroyed', { ship, byPlayer: false });
   }
 
   _resolveGroundHit(ship, planet, altitude, isPlayer) {

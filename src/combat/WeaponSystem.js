@@ -514,7 +514,7 @@ export class WeaponSystem {
       const distSq = bolt.mesh.position.distanceToSquared(obstacle.position);
       if (distSq >= obstacle.radius * obstacle.radius) continue;
       if (!obstacle.planet) return true;
-      if (obstacle.planet.getAltitude(bolt.mesh.position) <= 0) return true;
+      if (obstacle.planet.getAltitude(bolt.mesh.position) <= 0 || game.cities?.solidAt(bolt.mesh.position)) return true;
     }
 
     // Bolts chip asteroids: spark burst, chance of shaking salvage loose.

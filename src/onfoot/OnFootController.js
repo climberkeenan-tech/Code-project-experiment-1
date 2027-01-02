@@ -147,13 +147,15 @@ export class OnFootController {
     this.driving.idle(dt);
     if (this.driving.car) {
       const { driving } = this;
-      if (call) game.events.emit('drive:horn', driving.car);
+      if (call) { driving.horn(); game.events.emit('drive:horn', driving.car); }
       if (game.input.consumeView()) this.firstPerson = !this.firstPerson;
       driving.update(dt);
       this.scatter?.update(dt, this.avatar.position);
       this._updateBreath(dt);
       const quick = driving.speed > 9 && !driving.flying;
-      this._emitPrompt(driving.flying && driving.height > 3 ? 'Press E — Bail out' : quick ? '' : 'Press E — Get out');
+      // Say how to get out only for a moment after stopping.
+      this._still = driving.speed < 1.5 && !game.input.walk.moveZ ? (this._still ?? 0) + dt : 0;
+      this._emitPrompt(quick || this._still < 0.6 || this._still > 5 ? '' : driving.flying && driving.height > 3 ? 'Press E — Bail out' : 'Press E — Get out');
       if (interact) driving.leave();
       return;
     }
@@ -338,12 +340,16 @@ export class OnFootController {
     // Prefer a side that is on dry land and not a cliff.
     let best = -Infinity;
     const here = planet.getAltitude(player.position);
+    const under = this.game.cities?.roofUnder(player.position, player.radius)?.top ?? 0;
     for (const [r, f] of [[1, 0], [-1, 0], [0.7, 0.7], [-0.7, 0.7], [0, 1], [0, -1]]) {
       this._tmp.copy(player.position).addScaledVector(this._right, r * beside).addScaledVector(a.forward, f * beside);
       const d = this._look.copy(this._tmp).sub(center).normalize();
-      const h = planet.sampler.height(d.x, d.y, d.z);
+      // On a roof, stay on the roof.
+      const roof = this.game.cities?.roofUnder(this._tmp, player.radius);
+      const h = planet.sampler.height(d.x, d.y, d.z) + Math.max(0, roof?.top ?? 0);
       const wet = planet.descriptor.hasOcean && h < 0.6;
-      const score = -(wet ? 100 : 0) - Math.abs(planet.getAltitude(this._tmp) - here);
+      const walled = this.game.cities?.wayOut(this._tmp, 0.6, this._look);
+      const score = -(wet ? 100 : 0) - (walled ? 60 : 0) - Math.abs(planet.getAltitude(this._tmp) - Math.max(0, roof?.top ?? 0) - (here - Math.max(0, under)));
       if (score > best + 0.5) {
         best = score;
         a.position.copy(d).multiplyScalar(planet.radius + h + 0.02).add(center);

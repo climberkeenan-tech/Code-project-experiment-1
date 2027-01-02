@@ -222,6 +222,32 @@ export class Cities {
     void dt;
   }
 
+  /** Height above ground level of the highest thing at or under a world-space point, or null outside a city. */
+  roofUnder(world, slack = 2) {
+    const { near } = this;
+    if (!near?.city?.ready) return null;
+    const s = this.locate(near, world);
+    return Math.hypot(s.x, s.z) < CITY_GROUND.edge + 40 ? { h: s.h, top: near.city.topAt(s.x, s.z, s.h + slack) } : null;
+  }
+
+  /** Is a world-space point inside a building? */
+  solidAt(world) {
+    const { near } = this;
+    if (!near?.city?.ready) return false;
+    const s = this.locate(near, world);
+    return s.h > 0 && s.h < 420 && !!near.city.pushOut(s.x, s.z, 0.05, s.h);
+  }
+
+  /** Way out of the walls for something round, as a world-space vector, or null. */
+  wayOut(world, r, out) {
+    const { near } = this;
+    if (!near?.city?.ready) return null;
+    const s = this.locate(near, world);
+    if (s.h > 420 || Math.hypot(s.x, s.z) > CITY_GROUND.edge + 60) return null;
+    const push = near.city.pushOut(s.x, s.z, r, s.h - r * 0.5);
+    return push ? out.copy(near.x).multiplyScalar(push.x).addScaledVector(near.z, push.z) : null;
+  }
+
   /** Solid boxes around a world-space point. */
   boxesNear(world) {
     const { near } = this;

@@ -29,6 +29,8 @@ export class Ambience {
     this.wind = audio.createLoop({ filterFreq: 420 });
     this.surf = audio.createLoop({ filterFreq: 900 });
     this.hum = audio.createLoop({ filterFreq: 130 });
+    this.roads = audio.createLoop({ filterFreq: 240 });
+    this.crowd = audio.createLoop({ filterFreq: 620 });
     return !!this.wind;
   }
 
@@ -48,7 +50,7 @@ export class Ambience {
     // Inside the ship you hear little of it, and only low down.
     const open = onFoot ? 1 : ctx?.inAtmosphere ? 0.3 * Math.max(0, 1 - ctx.altitude / 220) : 0;
     if (!planet?.descriptor.hasAtmosphere || open === 0) {
-      for (const loop of [this.wind, this.surf, this.hum]) this._set(loop, 0);
+      for (const loop of [this.wind, this.surf, this.hum, this.roads, this.crowd]) this._set(loop, 0);
       return;
     }
     const d = planet.descriptor;
@@ -70,10 +72,12 @@ export class Ambience {
     else this._set(this.surf, open * this.near.water * (lava ? 0.3 : 0.24 * wave), lava ? 110 : 500 + 900 * wave);
     this._set(this.hum, open * this.near.town * 0.16);
 
+    const city = this._city(dt, open, elapsed);
+
     const alive = d.archetype === 'terran' || d.archetype === 'ocean';
     if (!alive || !onFoot || under) return;
     const sun = planet.sunDir.dot(_v);
-    const wild = 1 - this.near.water * 0.6;
+    const wild = (1 - this.near.water * 0.6) * (1 - 0.75 * city);
     this._bird -= dt;
     if (this._bird <= 0) {
       this._bird = between(1.2, 6.5);
@@ -86,6 +90,34 @@ export class Ambience {
     }
   }
 
+  /** Streets: the rush of traffic, voices on the pavement, a horn now and then. @returns {number} how deep in the city, 0..1 */
+  _city(dt, open, elapsed) {
+    const { near } = this.game.cities ?? {};
+    const c = near?.city?.ready ? near.city : null;
+    if (!c?.eye) { this._set(this.roads, 0); this._set(this.crowd, 0); return 0; }
+    const s = this.game.cities.locate(near, this.game.engine.camera.position);
+    const deep = Math.max(0, 1 - Math.max(0, Math.hypot(s.x, s.z) - 380) / 260);
+    const up = Math.max(0, 1 - Math.max(0, s.h) / 260);
+    this._voices = (this._voices ?? 0) - dt;
+    if (this._voices <= 0) {
+      this._voices = 0.5;
+      let people = 0;
+      let cars = 0;
+      for (const p of c.crowd.people) { const q = Math.hypot(p.x - s.x, p.z - s.z); if (q < 22) people += 1 - q / 22; }
+      for (const k of c.traffic.cars) { const q = Math.hypot(k.x - s.x, k.z - s.z); if (q < 45) cars += (1 - q / 45) * Math.min(1, k.v / 8); }
+      this._people = Math.min(1, people / 6) * Math.max(0, 1 - s.h / 20);
+      this._cars = Math.min(1, cars / 3.5) * Math.max(0, 1 - s.h / 70);
+    }
+    this._set(this.roads, open * deep * up * (0.11 + 0.17 * this._cars), 210 + 260 * this._cars);
+    this._set(this.crowd, open * this._people * (0.045 + 0.02 * Math.sin(elapsed * 2.3) + 0.018 * Math.sin(elapsed * 3.7 + 1)), 560 + 160 * Math.sin(elapsed * 1.1));
+    c.traffic.honk ??= (car) => {
+      const at = this.game.cities.locate(near, this.game.engine.camera.position);
+      const d = Math.hypot(car.x - at.x, car.z - at.z, at.h);
+      if (d < 120) this.game.onfoot.driving.sound.horn(0.8 * (1 - d / 120) ** 1.5, 0.85 + (car.half % 0.3));
+    };
+    return deep * up;
+  }
+
   /** A foot comes down. @param {number} force 0..1 */
   _step(force) {
     const { onfoot, audio } = this.game;
@@ -94,7 +126,7 @@ export class Ambience {
     const loud = Math.min(1, 0.45 + force) * between(0.8, 1.1);
     const wading = d.hasOcean && seaKind(d) === 'water' && this.near.water === 1;
     if (wading) return audio.playNoise({ duration: 0.28, gain: 0.16 * loud, filterFreq: 2600, filterEnd: 500, attack: 0.02, bus: 'ambient' });
-    if (this.near.town > 0.35) { // paving
+    if (this.near.town > 0.35 || this.game.cities?.pavingAt(onfoot.avatar.position) > 0.05) { // paving
       audio.playNoise({ duration: 0.07, gain: 0.2 * loud, filterFreq: 1500, filterEnd: 240, bus: 'ambient' });
     } else if (d.archetype === 'ice') { // the squeak of cold snow
       audio.playNoise({ duration: 0.2, gain: 0.17 * loud, filterFreq: 3400, filterEnd: 1300, attack: 0.045, bus: 'ambient' });

@@ -133,7 +133,7 @@ export class Driving {
     car.planet = onfoot.planet;
     _right.crossVectors(a.forward, a.up).normalize();
     car.fwd.copy(a.forward);
-    _v.copy(a.position).addScaledVector(a.forward, 3.4).addScaledVector(_right, 1).addScaledVector(a.up, 26);
+    _v.copy(a.position).addScaledVector(a.forward, 2.3).addScaledVector(_right, 1).addScaledVector(a.up, 26);
     car.local = _v.clone().sub(onfoot.planet.group.position);
     car.vy = -14;
     car.called = true;
@@ -190,6 +190,32 @@ export class Driving {
     this.sound.stop();
     this.speed = 0;
     game.events.emit('drive:left', car);
+  }
+
+  /** Sound the horn: people look, and the car in front may move on. */
+  horn() {
+    const { car } = this;
+    this.sound.horn(1, 1 / Math.max(0.7, car.spec.mass ** 0.25));
+    const { near } = this.game.cities;
+    if (near?.city?.ready) near.city.crowd.scare(near.city.me.x + near.city.me.vx * 0.5, near.city.me.z + near.city.me.vz * 0.5, 6);
+  }
+
+  /** Put the vehicle on a starting line. */
+  line(site, x, z, yaw) {
+    const { car } = this;
+    const a = this.onfoot.avatar;
+    if (!car) return;
+    this.game.cities.position(site, a.position, x, z, 0);
+    car.radius = a.position.distanceTo(car.planet.group.position);
+    a.up.copy(a.position).sub(car.planet.group.position).normalize();
+    car.fwd.copy(site.x).multiplyScalar(Math.sin(yaw)).addScaledVector(site.z, Math.cos(yaw));
+    car.fwd.addScaledVector(a.up, -car.fwd.dot(a.up)).normalize();
+    car.vel.set(0, 0, 0);
+    car.vy = 0;
+    car.fly = false;
+    car.rideAt = car.radius;
+    this.home.copy(car.fwd);
+    this.orbit.yaw = 0;
   }
 
   /** Throw everything away, when boarding the ship or leaving the planet. */
@@ -255,7 +281,9 @@ export class Driving {
     a.up.copy(a.position).sub(centre).normalize();
     const { up } = a;
     const sink = keys.has('ShiftLeft') || keys.has('ShiftRight');
-    const dead = this.stalled > 0;
+    const held = this.hold > 0;
+    this.hold = Math.max(0, (this.hold ?? 0) - dt);
+    const dead = this.stalled > 0 || held;
     const throttle = dead ? 0 : w.moveZ;
     const steer = w.moveX;
 
@@ -270,7 +298,7 @@ export class Driving {
     if (throttle > 0) ahead += spec.pull * throttle * Math.max(0, 1 - (Math.max(ahead, 0) / top) ** 2) * dt + (ahead < 0 ? 20 * dt : 0);
     else if (throttle < 0) ahead = ahead > 1 ? Math.max(0, ahead + 27 * throttle * dt) : Math.max(-9, ahead + spec.pull * 0.6 * throttle * dt);
     else ahead *= Math.exp(-dt * (car.fly ? 0.25 : 0.42));
-    if (dead) ahead *= Math.exp(-dt * 1.5);
+    if (dead) ahead *= Math.exp(-dt * (held ? 20 : 1.5));
     const drift = sink && !car.fly && Math.abs(ahead) > 8;
     if (drift) ahead *= Math.exp(-dt * 0.35);
     const quick = clamp(Math.abs(ahead) / spec.speed, 0, 1);

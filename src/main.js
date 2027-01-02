@@ -36,6 +36,9 @@ import { WarpSystem } from './warp/WarpSystem.js';
 import { LandingSystem } from './ship/LandingSystem.js';
 import { ApproachScatter } from './world/ApproachScatter.js';
 import { Cities } from './world/city/Cities.js';
+import { Police } from './world/city/Police.js';
+import { CityJobs } from './missions/CityJobs.js';
+import { CityHud } from './ui/CityHud.js';
 import { Settlements } from './world/Settlements.js';
 import { POISystem } from './exploration/POISystem.js';
 import { SaveGame } from './core/SaveGame.js';
@@ -102,6 +105,8 @@ game.settlements = game.addSystem('settlements', new Settlements(game));
 
 // --- Great cities, one on every world with air ---
 game.cities = game.addSystem('cities', new Cities(game));
+game.police = game.addSystem('police', new Police(game));
+game.cityJobs = game.addSystem('cityJobs', new CityJobs(game));
 
 // --- Exploration: discoverable sites + persistence ---
 const poi = new POISystem(game);
@@ -184,9 +189,10 @@ game.addSystem('ambience', new Ambience(game));
 game.addSystem('weather', new Weather(game));
 const hud = new HUD(game);
 game.addSystem('hud', hud);
+game.addSystem('cityHud', new CityHud(game, hud));
 game.addSystem('radar', new Radar(game, hud.refs.radar));
 game.addSystem('targets', new TargetOverlay(game));
-game.addSystem('shop', new Shop(game));
+game.shop = game.addSystem('shop', new Shop(game));
 
 game.addSystem('touch', new TouchControls(game));
 new Screens(game);

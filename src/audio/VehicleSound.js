@@ -58,6 +58,12 @@ export class VehicleSound {
     if (siren) set(on.siren.o.frequency, (t * 1.1) % 1 < 0.5 ? 640 : 860, 0.03);
   }
 
+  /** A horn, near (1) or far off (towards 0). */
+  horn(gain = 1, pitch = 1) {
+    const { audio } = this.game;
+    for (const f of [311, 392]) audio?.playTone?.({ type: 'sawtooth', freq: f * pitch, freqEnd: f * pitch * 0.99, duration: 0.42, gain: 0.07 * gain, attack: 0.02, bus: 'sfx' });
+  }
+
   stop() {
     const { on } = this;
     if (!on) return;
