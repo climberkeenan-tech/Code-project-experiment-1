@@ -26,6 +26,9 @@ export const mirrorUniforms = {
   uMirrorAt: { value: new THREE.Vector4(0, 0, 0, 0) },
 };
 
+/** The planet it was taken on, for materials that have no haze uniforms. */
+export const mirrorCenter = { value: new THREE.Vector3() };
+
 /** Needs `uPlanetCenter`. */
 export const MIRROR_PARS = /* glsl */ `
   uniform samplerCube tLiveMirror;
@@ -91,6 +94,7 @@ export class LiveMirror {
       this._was.set(1e9, 0, 0);
       return;
     }
+    mirrorCenter.value.copy(this.planetCenter);
     const at = this._at.copy(this.eye.position).sub(this.planetCenter);
     const moved = at.distanceTo(this._was);
     const fresh = moved > 30 || u.uMirrorAt.value.w === 0;

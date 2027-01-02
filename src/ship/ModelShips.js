@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { dressHull } from './hullMaterial.js';
 
 /**
  * Hand-authored ship models (player-supplied Meshy assets).
@@ -193,7 +194,11 @@ export function getEnemyModelProto(id) {
     const arr = Array.isArray(c.material) ? c.material : [c.material];
     const mats = arr.map((m) => {
       if (!m) return m;
-      if (!matCache.has(m.uuid)) matCache.set(m.uuid, m.clone());
+      if (!matCache.has(m.uuid)) {
+        const own = m.clone();
+        if (m.userData.hull) dressHull(own, ...m.userData.hull);
+        matCache.set(m.uuid, own);
+      }
       return matCache.get(m.uuid);
     });
     c.material = Array.isArray(c.material) ? mats : mats[0];
@@ -281,6 +286,7 @@ function normalize(obj, spec) {
 
   const proto = new THREE.Group();
   proto.add(inner);
+  proto.updateMatrixWorld(true);
 
   proto.traverse((child) => {
     if (!child.isMesh) return;
@@ -292,6 +298,7 @@ function normalize(obj, spec) {
       m.side = THREE.FrontSide;
       m.envMap = shipEnvironment;
       m.envMapIntensity = 1;
+      if (m.isMeshStandardMaterial && m.map) dressHull(m, child.getWorldScale(new THREE.Vector3()).x, spec.targetLength);
     }
   });
 

@@ -489,7 +489,7 @@ export function solidMaterial(haze, night) {
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vSurf.y;')
       .replace('#include <normal_fragment_maps>', 'if (rough) normal = scanLean(normal, solidM, s.bump * (steel ? 0.3 : 1.0));')
       .replace('#include <aomap_fragment>', 'if (rough) reflectedLight.indirectDiffuse *= s.ao;')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vColor * vSurf.z * (0.3 + 0.9 * uNight);')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vColor * vSurf.z * (0.05 + 1.15 * uNight);')
       .replace('#include <opaque_fragment>', `
         if (mirrored > 0.0 || vSurf.x < 0.45) {
           vec3 above = normalize(vHazeWorldPos - uPlanetCenter);
