@@ -157,7 +157,7 @@ export class City {
     this._port();
     for (const p of plan.parks) this._park(p);
     await breathe();
-    for (const tree of plan.trees) this._treePit(tree);
+    for (const tree of plan.trees) this._addBox(tree.x, tree.z, 0.22, 0.22, 6);
 
     for (const sector of this.sectors.values()) {
       sector.meshes = [
@@ -325,23 +325,6 @@ export class City {
     s.set('color', 1, 0.78, 0.5).set('aSurf', 0.5, 0, 5);
     s.box(0.26, 0.04, 0.85, 0, 7.4, -2.1, 0, '');
     this._addBox(x, z, 0.14, 0.14, 7);
-  }
-
-  /** Trunk, and the square of soil it stands in under an iron grate. */
-  _treePit({ x, z }) {
-    this._addBox(x, z, 0.22, 0.22, 6);
-    const s = this._small(x, z);
-    s.set('color', 0.05, 0.036, 0.024).set('aSurf', 1, 0, 0);
-    s.box(1.5, 0.015, 1.5, 0, 0, 0);
-    s.set('color', 0.09, 0.075, 0.062).set('aSurf', 0.62, 0.5, 0);
-    for (const e of [-1, 1]) {
-      s.box(1.62, 0.035, 0.07, 0, 0, e * 0.78);
-      s.box(0.07, 0.035, 1.5, e * 0.78, 0, 0);
-      for (let i = 0; i < 4; i++) {
-        s.box(1.5, 0.028, 0.045, 0, 0, e * (0.66 - i * 0.09));
-        s.box(0.045, 0.03, 1.5, e * (0.66 - i * 0.2), 0, 0);
-      }
-    }
   }
 
   /** The square in the middle: a pool with a ring of light, steps and planters. */

@@ -13,6 +13,9 @@ import { MIRROR_PARS, mirrorUniforms } from '../core/post/LiveMirror.js';
  *
  *   haze = 1 - exp(-distance × density)
  *
+ * Blue light is scattered out of the way sooner than red, and the first few
+ * hundred metres stay clear.
+ *
  * where density is driven per-frame from the camera's altitude (thick near
  * the surface, vanishing in orbit). Near the ground the tint is the sky's own
  * colour at the horizon, towards and away from the sun, so hills melt into
@@ -85,7 +88,8 @@ export function applyAtmosphericHaze(material, uniforms) {
           // Only the part of the way that runs through air counts: without the
           // limit, far planets drown in their own haze.
           float hazeDist = min(distance(vHazeWorldPos, cameraPosition), 12000.0);
-          float haze = 1.0 - exp(-hazeDist * uHazeDensity);
+          hazeDist *= mix(1.0, hazeDist / (hazeDist + 320.0), uHazeLow);
+          vec3 haze = 1.0 - exp(-hazeDist * uHazeDensity * mix(vec3(1.0), vec3(0.72, 0.98, 1.34), uHazeLow));
           // Day factor at the fragment: haze glows on the day side, goes
           // dark across the terminator, with a warm band in between.
           vec3 up = normalize(vHazeWorldPos - uPlanetCenter);
@@ -97,7 +101,7 @@ export function applyAtmosphericHaze(material, uniforms) {
           float facing = 0.5 + 0.5 * dot(normalize(vHazeWorldPos - cameraPosition), uSunDirPlanet);
           hazeTint = mix(hazeTint, mix(uHazeAway, uHazeSun, facing * facing * facing), uHazeLow);
           // Cap so terrain never fully dissolves into the sky color.
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeTint, clamp(haze, 0.0, 0.88));
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeTint, min(haze, 0.88));
         }
         #include <dithering_fragment>`,
       );

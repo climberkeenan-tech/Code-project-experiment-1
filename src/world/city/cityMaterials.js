@@ -134,8 +134,13 @@ const WALL_FRAG = /* glsl */ `
         vec2 f = fract(g);
         vec3 k = hash3(floor(g) + id);
         float on = step(0.05, f.x) * step(f.x, 0.95) * step(0.06, f.y) * step(f.y, 0.94) * step(0.0, g.y) * step(g.y, 3.0);
-        vec3 pic = mix(accent, 0.4 + 0.4 * cos(6.2832 * (k.x + vec3(0.1, 0.4, 0.7))), 0.6) * (0.25 + 0.9 * smoothstep(0.9, 0.1, length(f - vec2(0.3 + 0.4 * k.y, 0.35 + 0.4 * k.z))));
-        shine += pic * on * step(0.2, k.z) * 1.5;
+        // Landscapes on display: a sky, far hills and the land before them.
+        float hour = k.y; // noon to dusk
+        float ridge = 0.34 + 0.12 * k.z + 0.07 * sin(f.x * (5.0 + 6.0 * k.x) + k.z * 9.0) + 0.03 * sin(f.x * 23.0 + k.y * 20.0);
+        vec3 skyPic = mix(mix(vec3(0.55, 0.68, 0.8), vec3(0.9, 0.5, 0.26), step(0.55, hour)), mix(vec3(0.1, 0.24, 0.5), vec3(0.16, 0.13, 0.3), step(0.55, hour)), smoothstep(0.3, 1.0, f.y));
+        vec3 landPic = mix(vec3(0.07, 0.13, 0.04), vec3(0.3, 0.2, 0.1), step(0.6, k.x)) * (0.5 + 0.9 * vnoise(f * vec2(9.0, 22.0) + k.xy * 40.0));
+        vec3 pic = mix(landPic, skyPic, smoothstep(ridge - 0.01, ridge + 0.01, f.y));
+        shine += pic * on * step(0.25, k.z) * 0.8;
         col = mix(col, vec3(0.01), on);
       } else {
         float row = floor(y / 0.44);

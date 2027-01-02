@@ -40,15 +40,22 @@ const FILM_FRAG = /* glsl */ `
   varying vec2 vUv;
   uniform sampler2D tDiffuse, tExposure;
   uniform vec2 uTexel;
-  uniform float uSaturation, uCurve, uSharpen, uVignette, uSeed;
+  uniform float uSaturation, uContrast, uSharpen, uVignette, uSeed;
 
-  // ACES film response (Stephen Hill's fit), as three.js applies it.
+  // AgX response (Troy Sobotka's, in the Filament fit three.js uses). Bright
+  // colours pale towards white as they do on film instead of turning neon.
   vec3 film(vec3 c) {
-    c /= 0.6;
-    c = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * c;
-    c = (c * (c + 0.0245786) - 0.000090537) / (c * (0.983729 * c + 0.4329510) + 0.238081);
-    c = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602) * c;
-    return clamp(c, 0.0, 1.0);
+    c = mat3(0.6274, 0.0691, 0.0164, 0.3293, 0.9195, 0.0880, 0.0433, 0.0113, 0.8956) * (c * 1.5);
+    c = mat3(0.856627153315983, 0.137318972929847, 0.11189821299995, 0.0951212405381588, 0.761241990602591, 0.0767994186031903, 0.0482516061458583, 0.101439036467562, 0.811302368396859) * c;
+    c = clamp((log2(max(c, 1e-10)) + 12.47393) / 16.5, 0.0, 1.0);
+    vec3 c2 = c * c, c4 = c2 * c2;
+    c = 15.5 * c4 * c2 - 40.14 * c4 * c + 31.96 * c4 - 6.868 * c2 * c + 0.4298 * c2 + 0.1191 * c - 0.00232;
+    // The look: deeper shadows and fuller colour than the flat base.
+    c = pow(max(c, 0.0), vec3(uContrast));
+    c = max(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, uSaturation), 0.0);
+    c = mat3(1.1271005818144368, -0.1413297634984383, -0.14132976349843826, -0.11060664309660323, 1.157823702216272, -0.11060664309660294, -0.016493938717834573, -0.016493938717834257, 1.2519364065950405) * c;
+    c = pow(max(c, 0.0), vec3(2.2));
+    return clamp(mat3(1.6605, -0.1246, -0.0182, -0.5876, 1.1329, -0.1006, -0.0728, -0.0083, 1.1187) * c, 0.0, 1.0);
   }
   vec3 encode(vec3 c) { return mix(pow(c, vec3(0.41666)) * 1.055 - 0.055, c * 12.92, vec3(lessThanEqual(c, vec3(0.0031308)))); }
 
@@ -64,10 +71,7 @@ const FILM_FRAG = /* glsl */ `
     }
     vec2 q = vUv - 0.5;
     c *= exposure * (1.0 - uVignette * smoothstep(0.12, 0.62, dot(q, q) * 1.35));
-    c = encode(film(max(c, 0.0)));
-    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    vec3 x = clamp(mix(vec3(l), c, uSaturation), 0.0, 1.0);
-    x = mix(x, x * x * (3.0 - 2.0 * x), uCurve);
+    vec3 x = encode(film(max(c, 0.0)));
     // A trace of grain breaks up banding in skies and mist.
     float grain = fract(sin(dot(gl_FragCoord.xy + uSeed, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
     gl_FragColor = vec4(x + grain * (1.6 / 255.0), 1.0);
@@ -101,7 +105,7 @@ export class FilmPass extends Pass {
     });
     this._film = quad(FILM_FRAG, {
       tDiffuse: { value: null }, tExposure: { value: null }, uTexel: { value: new THREE.Vector2() },
-      uSaturation: { value: 1.1 }, uCurve: { value: 0.2 }, uSharpen: { value: mobile ? 0 : 0.55 }, uVignette: { value: 0.3 }, uSeed: { value: 0 },
+      uSaturation: { value: 1.28 }, uContrast: { value: 1.3 }, uSharpen: { value: mobile ? 0 : 0.55 }, uVignette: { value: 0.3 }, uSeed: { value: 0 },
     });
   }
 

@@ -135,7 +135,7 @@ const TRANSLUCENT = /* glsl */ `
     float back = saturate(0.35 - dot(geometryNormal, directLight.direction));
     float toSun = pow(saturate(dot(-geometryViewDir, directLight.direction)), 3.0);
     reflectedLight.directDiffuse += directLight.color * BRDF_Lambert(material.diffuseColor)
-      * uThrough * (0.5 * back + 0.45 * toSun) * (1.0 - 0.9 * lying);
+      * uThrough * (0.42 * back + 0.3 * toSun) * (1.0 - 0.9 * lying);
   }
   #undef RE_Direct
   #define RE_Direct RE_Direct_Leaf

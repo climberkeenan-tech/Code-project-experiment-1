@@ -4,6 +4,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { loadRetry } from '../../core/loadRetry.js';
 import { Rng } from '../../core/math/rng.js';
 import { applyAtmosphericHaze } from '../hazeShader.js';
+import { Sheet } from './Sheet.js';
 import { KERB, SIDEWALK, pickWeighted } from './CityPlan.js';
 
 /**
@@ -25,6 +26,7 @@ const KINDS = {
   palm: { scale: 1.25, solid: [0.28, 0.28, 0.5] },
   fern: { scale: 1.3, solid: [0.28, 0.28, 0.5] },
   aloe: { scale: 4.2, solid: [0.3, 0.3, 0.7] },
+  grate: { scale: 1, solid: null },
   can: { scale: 0.8, solid: [0.42, 0.25, 0.7] },
 };
 
@@ -35,7 +37,8 @@ const models = new Map();
 export function loadStreetProps() {
   const gltf = new GLTFLoader();
   gltf.setMeshoptDecoder(MeshoptDecoder);
-  loading ??= Promise.all(Object.keys(KINDS).map((name) => loadRetry(() => gltf.loadAsync(`models-glb/street/${name}.glb`))
+  models.set('grate', treeGrate());
+  loading ??= Promise.all(Object.keys(KINDS).filter((k) => k !== 'grate').map((name) => loadRetry(() => gltf.loadAsync(`models-glb/street/${name}.glb`))
     .then((file) => models.set(name, unpack(file.scene)))
     .catch((err) => console.warn(`[city] ${name} failed to load`, err))));
   return loading;
@@ -66,12 +69,31 @@ function unpack(scene) {
   return parts;
 }
 
+/** The square of soil a street tree stands in, under an iron grate. */
+function treeGrate() {
+  const parts = [];
+  for (const far of [false, true]) {
+    const soil = new Sheet({});
+    soil.box(1.5, 0.015, 1.5, 0, 0, 0, 0, 'b');
+    const iron = new Sheet({});
+    for (const e of [-1, 1]) {
+      iron.box(1.62, 0.035, 0.07, 0, 0, e * 0.78);
+      iron.box(0.07, 0.035, 1.5, e * 0.78, 0, 0);
+      for (let i = 0; i < (far ? 0 : 7); i++) iron.box(1.5, 0.028, 0.05, 0, 0, e * (0.68 - i * 0.085));
+      for (let i = 0; i < (far ? 1 : 3); i++) iron.box(0.06, 0.032, 1.5, e * (0.7 - i * 0.25), 0, 0);
+    }
+    parts.push({ geometry: soil.geometry(), far, material: new THREE.MeshStandardMaterial({ color: far ? 0x3b3029 : 0x2c2119, roughness: 1 }) });
+    parts.push({ geometry: iron.geometry(), far, material: new THREE.MeshStandardMaterial({ color: 0x55493f, roughness: 0.6, metalness: 0.5 }) });
+  }
+  return parts;
+}
+
 export class StreetProps {
   /** @param {import('./City.js').City} city */
   constructor(city) {
     this.city = city;
-    this.close = city.mobile ? 9 : 20;
-    this.reach = city.mobile ? 50 : 95;
+    this.close = city.mobile ? 8 : 14;
+    this.reach = city.mobile ? 45 : 85;
     /** @type {Map<string, Array<{ x: number, z: number, m: THREE.Matrix4 }>>} */
     this.places = new Map(Object.keys(KINDS).map((k) => [k, []]));
     this.pools = [];
@@ -94,6 +116,7 @@ export class StreetProps {
     const green = look.trees >= 0.5;
     const along = { pots: green ? 7 : 3, cafe: 4, board: 2, box: 2, trash: 2.4, can: 2, none: 5 };
 
+    for (const t of plan.trees) this.put('grate', t.x, t.z, 0);
     for (const b of plan.benches) this.put('bench', b.x, b.z, b.yaw);
 
     // Against the buildings, on every side that faces a pavement.
