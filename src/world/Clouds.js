@@ -163,29 +163,33 @@ const FRAG = /* glsl */ `
     vec3 dx = dFdx(dir), dy = dFdy(dir);
     // Smallest wave worth drawing at this distance.
     float fine = 1.0 / max(length(dx) + length(dy), 1e-7);
-    float here = coverAt(dir, dx, dy);
+    // Close by, the picture only gives the soft lie of the banks: its own
+    // pixels are metres wide. Noise draws the rest.
+    float near = smoothstep(130.0, 520.0, 0.5 / max(min(length(dx), length(dy)), 1e-7));
+    vec3 wx = dx * max(1.0, near * 0.0055 / max(length(dx), 1e-7)), wy = dy * max(1.0, near * 0.0055 / max(length(dy), 1e-7));
+    float here = coverAt(dir, wx, wy);
     vec3 side = uSunLocal - dir * dot(uSunLocal, dir);
-    float ahead = coverAt(normalize(dir + side * 0.010), dx, dy) * 0.6 + coverAt(normalize(dir + side * 0.028), dx, dy) * 0.4 - here;
+    float ahead = coverAt(normalize(dir + side * 0.010), wx, wy) * 0.6 + coverAt(normalize(dir + side * 0.028), wx, wy) * 0.4 - here;
 
     // Below the picture's own detail, billows eat into the edges.
-    float amp = 0.3, freq = 46.0, more = 0.0;
+    float amp = mix(0.3, 0.52, near), freq = 46.0, more = 0.0;
     vec3 p = dir * freq + uTime * 0.4;
     for (int i = 0; i < CLOUD_OCTAVES; i++) {
       float keep = smoothstep(3.0, 9.0, fine / freq);
       if (keep <= 0.0) break;
       float s = snoise(p);
-      more += (i > 0 ? 0.42 - abs(s) : s * 0.6) * amp * keep;
+      more += mix(i > 0 ? 0.42 - abs(s) : s * 0.6, s * 0.5, near * 0.6) * amp * keep;
       p = p * 2.17 + 3.7;
       freq *= 2.17;
-      amp *= 0.56;
+      amp *= 0.55;
     }
     here += more * smoothstep(0.02, 0.25, here) * (1.15 - 0.55 * here);
-    float body = coverBody(here);
+    float body = mix(coverBody(here), smoothstep(uCoverCut.x - 0.04, uCoverCut.x + 1.05, here), near);
     float alpha = body * (1.75 - 0.75 * body) * 0.97;
 
     // Denser towards the sun means this side is in the bank's own shade.
     float shade = clamp(0.5 + 0.5 * here - max(ahead, 0.0) * 1.1 - min(ahead, 0.0) * 0.7 - more * 0.45, 0.2, 1.2);
-    if (!gl_FrontFacing) shade *= 1.08 - 0.55 * body;
+    if (!gl_FrontFacing) shade *= 1.12 - 0.75 * body;
 
     vec3 viewDir = normalize(vWorldPos - cameraPosition);
     float sunUp = dot(vWorldNormal, uSunDir);
