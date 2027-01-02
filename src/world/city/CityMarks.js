@@ -7,14 +7,19 @@ const _at = new THREE.Vector3();
 const BEAM = /* glsl */ `
   varying vec2 vUv;
   uniform vec3 uColor;
-  uniform float uTime, uGain, uNear;
+  uniform float uTime, uGain, uNear, uTall;
   #include <common>
   #include <logdepthbuf_pars_fragment>
   void main() {
     #include <logdepthbuf_fragment>
-    float fall = pow(1.0 - vUv.y, 2.2);
-    float lines = 0.75 + 0.25 * sin(vUv.y * 90.0 - uTime * 5.0);
-    gl_FragColor = vec4(uColor * uGain * (fall * lines * uNear + (0.5 + 2.0 * uNear) * smoothstep(0.03, 0.0, vUv.y)), 1.0);
+    // A dashed line of light on the ground, a low shimmer over it, and from
+    // further off a faint column to steer by.
+    float high = vUv.y * uTall;
+    float dash = smoothstep(0.08, 0.12, abs(fract(vUv.x * 28.0 + uTime * 0.12) - 0.5) * 0.62);
+    float line = smoothstep(0.07, 0.03, high) * (0.35 + 0.65 * dash);
+    float low = exp(-high * 3.2) * (0.16 + 0.05 * sin(vUv.x * 50.0 + uTime * 1.7));
+    float far = pow(1.0 - vUv.y, 1.6) * 0.055 * uNear;
+    gl_FragColor = vec4(mix(uColor, vec3(1.0), 0.18) * uGain * (line * 2.6 + low + far), 1.0);
   }
 `;
 const VERT = /* glsl */ `
@@ -46,10 +51,10 @@ export class CityMarks {
     return mesh;
   }
 
-  /** A column of light over a spot. */
+  /** A ring of light round a spot, with a faint column over it from afar. */
   beam(x, z, r, color, h = 0, tall = 14) {
     const mesh = this._add(new THREE.Mesh(beamShape, new THREE.ShaderMaterial({
-      vertexShader: VERT, fragmentShader: BEAM, uniforms: { uColor: { value: new THREE.Color(color) }, uTime: { value: 0 }, uGain: { value: 0.55 }, uNear: { value: 1 } },
+      vertexShader: VERT, fragmentShader: BEAM, uniforms: { uColor: { value: new THREE.Color(color) }, uTime: { value: 0 }, uGain: { value: 0.55 }, uNear: { value: 1 }, uTall: { value: tall } },
       transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
     })));
     this.city.frameAt(x, z, 0, h, mesh.matrix);
@@ -85,7 +90,7 @@ export class CityMarks {
       u.uTime.value = this.time;
       // Close up the column thins out, so it never hides what stands in it.
       const d = _at.setFromMatrixPosition(m.matrixWorld).distanceTo(eye) - m.userData.r;
-      u.uNear.value = 0.07 + 0.93 * THREE.MathUtils.smoothstep(d, 5, 26);
+      u.uNear.value = THREE.MathUtils.smoothstep(d, 12, 60);
     }
   }
 
