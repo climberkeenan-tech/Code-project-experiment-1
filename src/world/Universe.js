@@ -142,6 +142,8 @@ export class Universe {
     // --- Wind audio inside atmospheres ---
     this._updateWind(density, player.speed);
 
+    this._takeOff(dt, player, altitude);
+
     // --- Terrain collision ---
     if (altitude < player.radius && player.alive) {
       this._resolveGroundHit(player, planet, altitude, true);
@@ -152,16 +154,43 @@ export class Universe {
     // --- Landed check: resting on a surface at a COMPLETE stop ---
     // (No atmosphere requirement: airless worlds are walkable too. You can't
     // hop out of a ship that's still moving — per playtest.)
+    // The hull rocks on its gear for a moment after touchdown; that is not
+    // flying, and the hatch must not close on it.
+    const sink = player.velocity.dot(this._dir.copy(player.position).sub(planet.group.position).normalize());
+    const slide = Math.sqrt(Math.max(0, player.speed * player.speed - sink * sink));
+    const still = player.speed < 2 || (slide < 2 && Math.abs(sink) < 5 && altitude < player.radius + 1.5);
     const grounded = context.planet !== null
       && !player.statMult?.noLanding // the flagship never touches down
       && altitude < player.radius + 8
-      && player.speed < 2
+      && still
       && player.alive;
     if (grounded !== context.grounded) {
       context.grounded = grounded;
       context.groundedPlanet = grounded ? planet : null;
       game.events.emit(grounded ? 'player:can-disembark' : 'player:cannot-disembark', planet);
     }
+  }
+
+  /**
+   * Throttle on the ground: straight up first, clear of trees or towers, then
+   * away. Without this a level ship only pushes its belly along the ground.
+   */
+  _takeOff(dt, player, altitude) {
+    const { game } = this;
+    const go = player.alive && !player.autolanding && game.mode === 'flight' && game.input.state.throttle > 0.2;
+    if (!go) { this._rising = 0; return; }
+    if (!this._rising) {
+      if (!this.playerContext.grounded) return;
+      this._rising = player.radius + (game.cities?.near ? 62 : 16);
+      game.audio?.playNoise?.({ duration: 0.9, gain: 0.22, filterFreq: 240, filterEnd: 900 });
+    }
+    if (altitude > this._rising) { this._rising = 0; return; }
+    const up = this._normal.copy(this._dir).negate();
+    const climb = player.velocity.dot(up);
+    // Keep only the climb; what is sideways comes in as the ship gets higher.
+    const keep = Math.exp(-dt * 3.2 * (1 - altitude / (this._rising * 1.25)));
+    player.velocity.addScaledVector(up, -climb).multiplyScalar(keep);
+    player.velocity.addScaledVector(up, Math.min(38, climb + (24 + player.gravity.length()) * dt));
   }
 
   /** Towers are solid: glance off, or crash. */
@@ -198,7 +227,7 @@ export class Universe {
       // Gentle touchdown → the ship SETTLES: velocity dies completely, no
       // bounce, no sliding (playtest: "full stop when you land").
       const tangential = Math.sqrt(Math.max(0, ship.velocity.lengthSq() - into * into));
-      if (isPlayer && -into < 14 && tangential < 24) {
+      if (isPlayer && -into < 14 && tangential < 24 && !this._rising) {
         ship.velocity.set(0, 0, 0);
         return;
       }

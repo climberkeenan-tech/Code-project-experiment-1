@@ -264,7 +264,7 @@ export class CityJobs {
     show(0);
     // Everyone lines up across the road.
     const side = { x: Math.cos(s.yaw), z: -Math.sin(s.yaw) };
-    const pace = 0.46 + Math.min(0.2, (this.best[s.name]?.wins ?? 0) * 0.05);
+    const pace = (game.story?.busy ? 0.42 : 0.46) + Math.min(0.2, (this.best[s.name]?.wins ?? 0) * 0.05);
     const line = [s, ...s.gates];
     const rivals = RIVALS.map((name, i) => {
       const c = traffic._make(s.sky ? ['falcon', 'vesta', 'falcon'][i] : ['falcon', 'falcon', 'ridge'][i]);
@@ -298,9 +298,10 @@ export class CityJobs {
         }
         time += dt;
         task.clock = time;
-        for (const c of rivals) this._rival(c, line, dt, s.sky);
         const g = s.gates[k];
         const miss = Math.hypot(me.x - g.x, me.z - g.z);
+        task.reach = k + 1 - Math.min(1, miss / (Math.hypot(g.x - line[k].x, g.z - line[k].z) || 1));
+        for (const c of rivals) this._rival(c, line, dt, s.sky);
         if (miss < R && Math.abs(me.h - g.h) < (s.sky ? R + 2 : 9)) {
           k++;
           game.audio?.playTone?.({ type: 'triangle', freq: 620, freqEnd: 980, duration: 0.16, gain: 0.16 });
@@ -339,7 +340,11 @@ export class CityJobs {
     const uz = (b.z - a.z) / long;
     const bend = next ? Math.abs(Math.atan2(ux * (next.z - b.z) - uz * (next.x - b.x), ux * (next.x - b.x) + uz * (next.z - b.z))) : 0;
     const left = long - c.along;
-    const top = c.spec.speed * c.skill * (sky ? 1.02 : 1);
+    // A rival far in front eases off a little and one left behind pushes, so
+    // a race stays a race after one bad corner.
+    const mine = this.task?.reach ?? 0;
+    const lead = Math.max(-1, Math.min(1, (c.leg + c.along / long - mine) / 1.2));
+    const top = c.spec.speed * c.skill * (sky ? 1.02 : 1) * (1 - lead * (lead > 0 ? 0.2 : 0.07));
     const corner = bend > 0.5 ? 15 + left * 0.75 : top;
     c.dazed = Math.max(0, (c.dazed ?? 0) - dt);
     const want = c.dazed ? 5 : Math.min(top, corner);

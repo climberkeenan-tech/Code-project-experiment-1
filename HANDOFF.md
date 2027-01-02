@@ -1,14 +1,14 @@
 # Starfall Frontier — Complete Developer Handoff
 
 _The **single, current** handoff for everything built so far. **Current build:
-BUILD 41.** Development branch `claude/handoff-md-verify-uxi68e`;
+BUILD 42.** Development branch `claude/handoff-md-verify-uxi68e`;
 every published build is also pushed to the default branch
 `claude/3d-space-exploration-game-ogrezx`, whose workflow publishes to
 `gh-pages`. This file has three parts:_
 
 - **PART A — The complete game**: everything that exists right now, by topic,
   with current numbers. Read this to understand the game.
-- **PART B — Build-by-build history** (base game → BUILD 41): the full
+- **PART B — Build-by-build history** (base game → BUILD 42): the full
   changelog with per-build rationale and the playtest quotes that drove it.
 - **PART C — Deep architecture reference**: the code-level documentation
   (ship system, services, save schema, event catalogue…). Written around
@@ -28,7 +28,8 @@ login): fly a 6-DOF ship through a procedurally generated multi-star universe,
 descend through atmospheres to planet surfaces **with no loading screens**,
 walk on foot, mine, trade, fight, command fleets, raid the enemy fortress —
 through photo-scanned forests, and visit towns whose people talk, trade and
-give out work (BUILD 41).
+give out work (BUILD 41), and through living cities with cars, police, raider
+camps and a twelve-mission story (BUILD 42).
 
 **Publish ritual** (how every build reaches the player): bump the build stamp
 in `src/ui/Screens.js` → `npm run build` → zip `dist/` to
@@ -239,7 +240,10 @@ an air meter. Drowning or burning drops your ore in a recoverable bag.
   vertex. `seaKind()` is `water` (swim), `ice` (walk on it) or `lava` (1.5 s
   before you burn and wake up by the ship).
 - **Explorer, people, animals** (`src/onfoot/Explorer.js`, `src/life/`): rigged
-  Microsoft Rocketbox models. `PersonMotion` blends gaits by speed; `Wildlife`
+  Microsoft Rocketbox models; the space suits are our own sculpted meshes on
+  that skeleton (the BUILD 41 explorer was a recoloured firefighter).
+  `BodyPose` aims limbs directly on top of the clip: swimming, the jetpack,
+  driving and aiming need no recorded motion. `PersonMotion` blends gaits by speed; `Wildlife`
   herds graze, watch and bolt; `Birds` are instanced.
 - **Weather** (`src/world/Weather.js`): one cloud of 6,000 points that wraps
   around the camera. Snow, ash and embers, dust, seeds, fireflies.
@@ -250,8 +254,51 @@ an air meter. Drowning or burning drops your ore in a recoverable bag.
 - **Jobs** (`src/missions/TownJobs.js`): flight controller = courier, warden =
   raiders in orbit, engineer = ore, xenobiologist = animal survey. First talk
   offers, second accepts, one job at a time, saved as `jobs`.
-- **First flight** (`src/missions/FirstSteps.js`, `game.guide`): seven goals
-  for new players, saved as `guide`. Old saves skip it.
+- **Jetpack**: hold `Space` in the air. Fuel lasts 4.6 s and refills on the ground.
+- **First flight** (`src/missions/FirstSteps.js`, `game.guide`): three goals
+  (fly, land in Meridian City, step outside), saved as `guide`. Old saves skip it.
+  The story takes over from there.
+
+## A10b. Cities (BUILD 42, `src/world/city/`)
+
+Every world with air has one city; `game.cities.sites[0]` is Meridian City on
+Veridian Prime. `near` is the one within 900 m, and only that one is built.
+
+- **Coordinates**: a city is a flat plan in metres, x east and z south, with
+  heading yaw = (sin yaw, cos yaw). `cities.locate(site, world, out)` goes to
+  {x, z, h}, `cities.position(site, out, x, z, h)` comes back. Traffic keeps right.
+- **Plan and towers**: `CityPlan` lays out streets, blocks and buildings from a
+  seed; `towers.js` builds them into a few big meshes; `cityMaterials.js` draws
+  the windows, the rooms behind them and the shop interiors in the shader.
+  `cityLight.js` gives the whole city sun shadows. ⚠️ Flags that travel in a
+  varying must not sit on the value they are tested against: the "has shops"
+  flag was 0.5 tested with `step(0.5, …)` and glittered.
+- **Traffic** (`CityTraffic`, `Signals`, `vehicles.js`): 120 cars and 84 flyers,
+  instanced, with lights, lanes and queues. Cars in `traffic.extra` (police,
+  rivals, the story's runner) are drawn and solid as well.
+- **Driving** (`src/onfoot/Driving.js`): take any vehicle with `E`; `Space` lifts
+  it off. `place()` stands a car somewhere, `H` calls your own hoverbike.
+- **Wardens** (`Police.js`): wanted stars, patrols, arrests, officers on foot
+  from three stars. `order(site, stars, why)` and `standDown()` are for scripts.
+- **City work** (`src/missions/CityJobs.js`): cab fares, couriers, three races.
+  Off while `story.busy`. Race rivals ease off when far ahead of the player.
+- **Map** (`src/ui/CityHud.js`): minimap with a route, wanted stars, speed.
+
+## A10c. Fighting on foot and the story (BUILD 42)
+
+- **Fight** (`src/onfoot/Fight.js`, `game.fight`): LMB fires, RMB aims. Health
+  comes back after a pause; at zero you wake up at a kerb or by your ship.
+  `Gang` runs the opponents (raiders, Wardens, chiefs) on a `Ground`, a flat
+  plan of the place with its walls and cover.
+- **Camps** (`src/world/RaiderCamps.js`, `game.camps`): two near every city, with
+  a strongbox. They refill after 14 minutes; `held` reserves one for the story.
+- **Story** (`src/missions/Story.js`, script in `storyScript.js`): a mission is a
+  list of step functions, e.g. `(s) => s.meet(...)`. A step with `keep: true` is
+  a checkpoint. Saved as `story {index}`, restarted from the top of the mission
+  after a reload. Shot down during it, you keep your ship and come back near the
+  fight. `_converse` films a dialogue and blocks input through `onfoot.cinema`.
+- **XP**: city jobs give √cr × 6, story missions √cr × 4. All twelve missions
+  together reach about level 10, so the SF-20 stays the only ship unlocked there.
 
 ## A11. Planet surfaces (rewritten in BUILD 41)
 
@@ -328,8 +375,10 @@ adds wind, surf, birds, crickets, lava, town hum and footsteps.
 T shop · J hyperdrive · B cycle warp target · L auto-land · G fleet
 launch/recall (or Night Hawk / Star Destroyer popups) · V focus fire ·
 N nav markers · Esc close popups.
-**On foot**: WASD walk · mouse/arrows look · Space jump · Shift sprint ·
-E talk/mine/recover/board · F torch · V first/third person · T shop.
+**On foot**: WASD walk · mouse/arrows look · Space jump, hold for the jetpack ·
+Shift sprint · LMB fire · RMB aim · E talk/mine/take/board · H call the
+hoverbike · F torch · V first/third person · T shop.
+**Driving**: W/S · A/D · Space up · Shift drift or sink · E get out · V view.
 
 ## A15. Dev workflow
 
@@ -362,7 +411,10 @@ E talk/mine/recover/board · F torch · V first/third person · T shop.
 - Frame rate has only been checked in a software renderer. Low flight over a
   town draws about 1,050 calls and 1.3 M triangles; if phones struggle, larger
   terrain patches (33×33) would roughly quarter the 320 terrain calls.
-- Rocketbox people have no lip movement.
+- A city street draws about 300–550 calls and 2 M triangles on a computer, half
+  that on a phone. Real frame rates have not been measured.
+- Rocketbox people have no lip movement, and the dialogue has no voices.
+- The story restarts a mission from its beginning after a reload.
 - `sovereign` still flies the procedural hull (reserved for a future model).
 - The Leviathan doesn't persist its destruction (respawns next session) —
   arguably a feature (endless raid target).
@@ -403,6 +455,7 @@ E talk/mine/recover/board · F torch · V first/third person · T shop.
 | 39 | **level up**: player XP/level system (`core/Progression.js`) — every ship unlocks by LEVEL, one per 10 levels in playtest order (SF-10 free → SF-150 at 120); mission ship-grants removed; save v4 (`xp`) |
 | 40 | **paced progression**: XP sqrt-scaled (kills 8·√cr, missions 6·√reward, ore 2·√value) + steeper curve 28·(L−1)^1.8 — level 10 unlocks the SF-20 ONLY (one apex bounty used to jump ~50 levels); save v5 discards v4's credit-inflated xp |
 | 41 | **the overhaul**: scanned ground, grown forests, real seas, sky and light model · third-person explorer, animals, weather · three towns with people, jobs and traffic · squad AI with finite reserves · title scene, first-flight goals, HUD and phone layout |
+| 42 | **the cities**: a skyline on every world with air · traffic, crowds, driving and flying · Wardens with wanted stars · cabs, couriers, races · combat on foot, raider camps · a twelve-mission story · our own space suit, swimming, jetpack · plants that are solid and don't flicker |
 
 Full details for every build: PART B below.
 
@@ -1166,6 +1219,23 @@ colliders**; every other species had loaded fine.
   leave the ship at all; loads gave up when the computer was merely busy.
 - **Removed**: the BUILD 29–37 tree GLBs except `quiver` and `snag`.
 - Save: new keys `guide` and `jobs`; older saves load unchanged.
+
+### BUILD 42 — the cities (playtest: "why am I a firefighter?… no swimming
+### animations… plants flicker and you can walk through them… I want it to be
+### GTA six level… more like skyscrapers and everything")
+- **Explorer**: new sculpted suit; the old body was Rocketbox's firefighter.
+  Real strokes in the water, treading, and a jetpack.
+- **Plants**: no more flicker (tiles were thrown away and rebuilt while you
+  ran), and trunks, bushes and rocks are solid.
+- **Cities**: see A10b. **Combat and story**: see A10c.
+- **Bugs found by playing**: heads and arms wound up frame by frame because the
+  animation mixer only writes bones that move (`PersonMotion` now takes off what
+  was added on top before each step); cars left standing were drawn flat; the
+  sky shader stopped at sea level, which drew a dark wall behind dry worlds'
+  basins (`uGround` in `Atmosphere.js`); `E` was lost in a third of tries just
+  after landing because the hull hops on its gear; and `W` alone could not take
+  off, so there is now a vertical take-off (`Universe._takeOff`).
+- Save: new key `story`; older saves load unchanged.
 
 ### Local dev + browser-only play
 **`LOCAL_DEV.md`** + a **`run.command`** launcher let a Mac run the game locally

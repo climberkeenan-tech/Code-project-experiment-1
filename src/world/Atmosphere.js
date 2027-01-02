@@ -28,6 +28,7 @@ const FRAG = /* glsl */ `
   #include <logdepthbuf_pars_fragment>
   uniform vec3 uPlanetCenter;
   uniform float uPlanetRadius;
+  uniform float uGround;       // the lowest the land goes
   uniform float uAtmoRadius;
   uniform vec3 uSunDir;        // direction FROM planet TOWARD the sun
   uniform vec3 uScatter;       // per-channel scattering coefficients
@@ -56,8 +57,9 @@ const FRAG = /* glsl */ `
     float tNear = max(tAtmo.x, 0.0);
     float tFar = tAtmo.y;
 
-    // Stop the march at the ground.
-    vec2 tGround = raySphere(ro, rd, uPlanetCenter, uPlanetRadius);
+    // Stop the march at the ground: on dry worlds that can lie far below
+    // the level the air is measured from.
+    vec2 tGround = raySphere(ro, rd, uPlanetCenter, uGround);
     if (tGround.x > 0.0) tFar = min(tFar, tGround.x);
     if (tFar <= tNear) discard;
 
@@ -88,6 +90,7 @@ export class Atmosphere {
         uPlanetCenter: { value: planetCenterUniformTarget },
         uPlanetRadius: { value: descriptor.radius },
         uAtmoRadius: { value: atmoRadius },
+        uGround: { value: descriptor.radius - (descriptor.hasOcean ? 2 : descriptor.relief * 1.3) },
         uSunDir: { value: sunDirUniformTarget },
         uScatter: { value: descriptor.scatterColor },
       },

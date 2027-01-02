@@ -24,9 +24,10 @@ export class Screens {
 
   _controls() {
     const rows = navigator.maxTouchPoints > 0
-      ? [['Left stick', 'steer'], ['Right stick', 'throttle, roll'], ['Fire, Boost', 'buttons on the right'], ['Land, Use', 'set down, step out, talk']]
+      ? [['Left stick', 'steer'], ['Right stick', 'throttle, roll'], ['Fire, Boost', 'buttons on the right'], ['Land, Use', 'set down, step out, talk'], ['Jump', 'hold for the jetpack or to lift a car'], ['Bike', 'call your hoverbike']]
       : [['Mouse', 'steer'], ['W S', 'throttle'], ['A D', 'roll'], ['Shift', 'boost'], ['Space or click', 'fire'],
-        ['X', 'brake'], ['L', 'land'], ['E', 'step out, talk, mine'], ['J B', 'hyperdrive, next world'], ['T', 'Exchange'], ['C', 'decoys'], ['F V', 'torch, view on foot']];
+        ['X', 'brake'], ['L', 'land'], ['E', 'step out, talk, mine'], ['J B', 'hyperdrive, next world'], ['T', 'Exchange'], ['C', 'decoys'], ['F V', 'torch, view on foot'],
+        ['Space', 'on foot: jump, hold to fly'], ['Right click', 'on foot: aim'], ['H', 'on foot: hoverbike']];
     return rows.map(([key, what]) => `<div><kbd>${key}</kbd><span>${what}</span></div>`).join('');
   }
 
@@ -56,7 +57,7 @@ export class Screens {
         </div>
         <div class="title-controls" data-el="controlList">${this._controls()}</div>
       </div>
-      <div class="build-tag">BUILD 41 — the overhaul</div>
+      <div class="build-tag">BUILD 42 — the cities</div>
     `;
     this.root.appendChild(el);
     this.root.classList.add('at-title');

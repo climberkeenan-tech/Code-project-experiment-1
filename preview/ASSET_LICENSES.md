@@ -19,7 +19,8 @@ The hull panels in `public/textures/town/hull_*.webp` were drawn for this game.
 ## Microsoft Rocketbox (github.com/microsoft/Microsoft-Rocketbox), MIT
 
 All people, animals and motion clips in `public/models-glb/people/` and
-`public/models-glb/animals/`, converted to compact GLBs.
+`public/models-glb/animals/`, converted to compact GLBs. The space suits
+(`explorer`, `enforcer`, `raider`) are our own meshes on the Rocketbox skeleton.
 
 > MIT License
 >
@@ -51,3 +52,8 @@ license text: `public/fonts/saira-LICENSE.txt`.
 ## Ships (`public/models-glb/*.glb`)
 
 Player-authored Meshy exports (see HANDOFF.md §A3): first-party content.
+
+## Cities, vehicles and weapons
+
+Buildings, signs, shop interiors, cars, the hoverbike and the carbine were made
+for this game. The brands on the signs are invented.
