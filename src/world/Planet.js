@@ -3,7 +3,7 @@ import { createTerrainSampler } from './terrainHeight.js';
 import { QuadtreeSphere } from './terrain/QuadtreeSphere.js';
 import { createTerrainMaterial } from './terrain/TerrainMaterial.js';
 import { Atmosphere } from './Atmosphere.js';
-import { Clouds } from './Clouds.js';
+import { Clouds, coverUniforms } from './Clouds.js';
 import { createSeaMaterial, seaTime } from './Sea.js';
 import { skyColor, sunThrough } from './skyModel.js';
 import { clamp } from '../core/math/noise.js';
@@ -69,12 +69,13 @@ export class Planet {
     this.daylight = { elevation: 1, sun: new THREE.Color(1, 1, 1), zenith: new THREE.Color(), horizon: new THREE.Color() };
 
     // --- Terrain ---
-    const terrainMaterial = createTerrainMaterial(descriptor, this.hazeUniforms);
+    const cover = coverUniforms(descriptor);
+    const terrainMaterial = createTerrainMaterial(descriptor, this.hazeUniforms, cover);
     this.terrain = new QuadtreeSphere({
       radius: this.radius,
       sampler: this.sampler,
       material: terrainMaterial,
-      sea: descriptor.hasOcean ? createSeaMaterial(descriptor, this.hazeUniforms, this.daylight.zenith) : null,
+      sea: descriptor.hasOcean ? createSeaMaterial(descriptor, this.hazeUniforms, this.daylight.zenith, cover) : null,
       up: this.up,
     });
     this.group.add(this.terrain.group);
@@ -86,7 +87,7 @@ export class Planet {
       this.atmosphere = new Atmosphere(descriptor, this.group.position, this.sunDir);
       this.group.add(this.atmosphere.mesh);
       if (descriptor.clouds) {
-        this.clouds = new Clouds(descriptor, this.sunDir, game.engine.isMobile);
+        this.clouds = new Clouds(descriptor, this.sunDir, cover, game.engine.isMobile);
         this.group.add(this.clouds.mesh);
       }
     }

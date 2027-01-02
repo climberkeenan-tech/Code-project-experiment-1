@@ -100,6 +100,14 @@ export function applyAtmosphericHaze(material, uniforms) {
           vec3 hazeTint = mix(uHazeColor, sunsetTint, sunsetBand) * dayFactor;
           float facing = 0.5 + 0.5 * dot(normalize(vHazeWorldPos - cameraPosition), uSunDirPlanet);
           hazeTint = mix(hazeTint, mix(uHazeAway, uHazeSun, facing * facing * facing), uHazeLow);
+          // From outside, the air over the ground veils it, most at the limb.
+          float outside = 1.0 - uHazeLow;
+          if (outside > 0.0) {
+            float steep = max(dot(up, normalize(cameraPosition - vHazeWorldPos)), 0.07);
+            vec3 veil = 1.0 - exp(-vec3(0.018, 0.032, 0.055) / steep);
+            haze = max(haze, veil * outside);
+            hazeTint = mix(hazeTint, uHazeColor * vec3(0.75, 0.95, 1.25) * clamp(day * 1.5 + 0.12, 0.0, 1.0), outside * 0.8);
+          }
           // Cap so terrain never fully dissolves into the sky color.
           gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeTint, min(haze, 0.88));
         }

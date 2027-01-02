@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { COVER_GLSL } from './Clouds.js';
 import { applyAtmosphericHaze } from './hazeShader.js';
 
 /**
@@ -128,7 +129,9 @@ const WATER = /* glsl */ `{
   float d = max(vDepth, 0.0);
   float path = d * (1.0 + 0.8 * (1.0 - max(dot(seaV, seaUp), 0.0)));
   vec3 shallow = vec3(0.022, 0.125, 0.118) + diffuse * 0.4;
-  diffuseColor.rgb = mix(shallow, diffuse, 1.0 - exp(-path * 0.16));
+  // From high up deep water is almost black; its blue is the air's.
+  vec3 open = mix(diffuse, vec3(0.006, 0.024, 0.052) + diffuse * 0.12, smoothstep(600.0, 5000.0, seaFar));
+  diffuseColor.rgb = mix(shallow, open, 1.0 - exp(-path * 0.16));
   diffuseColor.a = 1.0 - exp(-path * 0.3);
 
   // Foam: lines that roll up the beach, and a few whitecaps in the gusts.
@@ -196,8 +199,9 @@ export function seaKind(descriptor) {
  * @param {import('./PlanetDescriptor.js').PlanetDescriptor} descriptor
  * @param {object} hazeUniforms the planet's shared uniforms (see hazeShader)
  * @param {THREE.Color} zenith live colour of the sky overhead
+ * @param {object} cover the planet's clouds (see coverUniforms)
  */
-export function createSeaMaterial(descriptor, hazeUniforms, zenith) {
+export function createSeaMaterial(descriptor, hazeUniforms, zenith, cover) {
   const kind = seaKind(descriptor);
   const water = kind === 'water';
   const material = new THREE.MeshStandardMaterial({
@@ -212,6 +216,7 @@ export function createSeaMaterial(descriptor, hazeUniforms, zenith) {
   const haze = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     haze(shader, renderer);
+    Object.assign(shader.uniforms, cover);
     shader.uniforms.uSea = { value: seaPattern() };
     shader.uniforms.uSeaTime = seaTime;
     shader.uniforms.uSkyUp = { value: zenith };
@@ -237,7 +242,7 @@ export function createSeaMaterial(descriptor, hazeUniforms, zenith) {
           }
         }` : ''}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${PARS}`)
+      .replace('#include <common>', `#include <common>\n${PARS}\n${COVER_GLSL}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${{ water: WATER, ice: ICE, lava: LAVA }[kind]}`)
       .replace('#include <normal_fragment_maps>', `
         if (!gl_FrontFacing) seaN = -seaN;
@@ -245,7 +250,12 @@ export function createSeaMaterial(descriptor, hazeUniforms, zenith) {
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         // Under a sky the sea mirrors that, not the stars.
         reflectedLight.indirectSpecular *= 1.0 - uHazeLow;
-        reflectedLight.directSpecular *= 1.0 - 0.5 * smoothstep(1500.0, 8000.0, seaFar);`)
+        reflectedLight.directSpecular *= 1.0 - 0.5 * smoothstep(1500.0, 8000.0, seaFar);
+        {
+          float lit = mix(1.0, coverShade(seaUp, uSunDirPlanet), smoothstep(350.0, 1400.0, seaFar));
+          reflectedLight.directSpecular *= lit * lit;
+          reflectedLight.directDiffuse *= lit;
+        }`)
       .replace('#include <opaque_fragment>', `{
           vec3 bounce = reflect(-seaV, seaN);
           float high = max(dot(bounce, seaUp), 0.0);

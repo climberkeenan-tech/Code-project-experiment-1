@@ -101,7 +101,7 @@ export class FilmPass extends Pass {
     this._meter = quad(METER_FRAG, { tScene: { value: null } });
     this._adapt = quad(ADAPT_FRAG, {
       tMeter: { value: this._meterTarget.texture }, tBefore: { value: null }, uRate: { value: 1 },
-      uBase: { value: 1.1 }, uAuto: { value: 0 }, uRange: { value: new THREE.Vector3(0.19, 0.8, 3.8) },
+      uBase: { value: 0.95 }, uAuto: { value: 0 }, uRange: { value: new THREE.Vector3(0.19, 0.8, 3.8) },
     });
     this._film = quad(FILM_FRAG, {
       tDiffuse: { value: null }, tExposure: { value: null }, uTexel: { value: new THREE.Vector2() },

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { applyAtmosphericHaze } from '../hazeShader.js';
 import { getTerrainTextureUniforms } from './TerrainTextures.js';
+import { COVER_GLSL } from '../Clouds.js';
 import { SEA_LEVEL, seaKind, seaPattern } from '../Sea.js';
 
 /**
@@ -98,6 +99,9 @@ const SPLAT = /* glsl */ `
   float tN2 = tNoise(tLocal * 0.047 + 19.0);
   float tN3 = tNoise(tLocal * 0.0083 + 7.0);
   float tPatch = tN1 * 0.45 + tN2 * 0.55;
+  // From orbit those are finer than a pixel; borders wander on a larger scale.
+  float tHigh = smoothstep(1200.0, 5000.0, tDist);
+  if (tHigh > 0.0) tPatch = mix(tPatch, tN3 * 0.4 + tNoise(tLocal * 0.0021 + 3.0) * 0.6, tHigh);
 
   // --- Layer weights (groundMix.js mirrors these; change both) ---
   float slope = 1.0 - clamp(dot(tGeoN, tUp), 0.0, 1.0);
@@ -229,9 +233,10 @@ const SPLAT = /* glsl */ `
 /**
  * @param {import('../PlanetDescriptor.js').PlanetDescriptor} descriptor
  * @param {object} hazeUniforms shared per-planet haze uniforms
+ * @param {object} cover the planet's clouds (see coverUniforms)
  * @returns {THREE.MeshStandardMaterial}
  */
-export function createTerrainMaterial(descriptor, hazeUniforms) {
+export function createTerrainMaterial(descriptor, hazeUniforms, cover) {
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true, roughness: 1, metalness: 0,
   });
@@ -254,7 +259,7 @@ export function createTerrainMaterial(descriptor, hazeUniforms) {
 
   material.onBeforeCompile = (shader, renderer) => {
     hazeHook?.(shader, renderer);
-    Object.assign(shader.uniforms, textures, own);
+    Object.assign(shader.uniforms, textures, own, cover);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec4 aBiome;
@@ -264,7 +269,7 @@ export function createTerrainMaterial(descriptor, hazeUniforms) {
         vBiome = aBiome;
         vTerrainWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${PARS}`)
+      .replace('#include <common>', `#include <common>\n${PARS}\n${COVER_GLSL}`)
       .replace('#include <color_fragment>', SPLAT)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(tRough, 0.35, 1.0);')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += tGlow;')
@@ -272,7 +277,9 @@ export function createTerrainMaterial(descriptor, hazeUniforms) {
       .replace('#include <aomap_fragment>', `
         reflectedLight.indirectDiffuse *= tAo;
         reflectedLight.indirectSpecular *= tAo * 0.6;
-        reflectedLight.directDiffuse *= mix(1.0, tAo, 0.35);`);
+        reflectedLight.directDiffuse *= mix(1.0, tAo, 0.35);
+        // Cloud shadows drift over the land; nearby it would show that plants have none.
+        reflectedLight.directDiffuse *= mix(1.0, coverShade(tUp, uTerrainSun), smoothstep(350.0, 1400.0, tDist));`);
   };
   material.customProgramCacheKey = () => `terrain-splat:${descriptor.hasAtmosphere ? 'haze' : 'airless'}`;
   return material;
