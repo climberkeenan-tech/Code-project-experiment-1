@@ -181,7 +181,7 @@ export class Planet {
       // A little extra right at the surface gives these small worlds depth.
       const density = this.descriptor.hazeDensity
         * (1.5e-4 * Math.exp(-altitude / (H * 0.85)) + 4e-4 * Math.exp(-altitude / 150));
-      this.hazeUniforms.uHazeDensity.value = Math.max(density, 2e-6);
+      this.hazeUniforms.uHazeDensity.value = Math.max(density * (this.city ? 0.62 : 1), 2e-6);
       const low = THREE.MathUtils.clamp(1.6 - altitude / H, 0, 1);
       this.hazeUniforms.uHazeLow.value = low;
       if (low > 0) this._updateDaylight();

@@ -1,4 +1,5 @@
 import { LAMP_PARS, lampUniforms } from './lamps.js';
+import { TOWN_LIGHT_PARS, patchTownLight } from './city/cityLight.js';
 
 /**
  * Aerial-perspective haze injection for standard materials.
@@ -68,7 +69,8 @@ export function applyAtmosphericHaze(material, uniforms) {
         uniform vec3 uSunDirPlanet;
         uniform vec3 uHazeSun, uHazeAway;
         uniform float uHazeLow;
-        ${LAMP_PARS}`,
+        ${LAMP_PARS}
+        ${TOWN_LIGHT_PARS}`,
       )
       .replace(
         '#include <dithering_fragment>',
@@ -95,6 +97,7 @@ export function applyAtmosphericHaze(material, uniforms) {
         }
         #include <dithering_fragment>`,
       );
+    patchTownLight(shader, { offset: material.userData.townOffset });
   };
   // Distinct programs per haze-patched material.
   material.customProgramCacheKey = () => 'atmospheric-haze';

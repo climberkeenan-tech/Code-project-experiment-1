@@ -35,6 +35,7 @@ import { Vegetation } from './world/forest/Vegetation.js';
 import { WarpSystem } from './warp/WarpSystem.js';
 import { LandingSystem } from './ship/LandingSystem.js';
 import { ApproachScatter } from './world/ApproachScatter.js';
+import { Cities } from './world/city/Cities.js';
 import { Settlements } from './world/Settlements.js';
 import { POISystem } from './exploration/POISystem.js';
 import { SaveGame } from './core/SaveGame.js';
@@ -98,6 +99,9 @@ game.addSystem('approach', new ApproachScatter(game));
 
 // --- Civilizations: settlements on three chosen worlds ---
 game.settlements = game.addSystem('settlements', new Settlements(game));
+
+// --- Great cities, one on every world with air ---
+game.cities = game.addSystem('cities', new Cities(game));
 
 // --- Exploration: discoverable sites + persistence ---
 const poi = new POISystem(game);

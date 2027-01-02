@@ -32,6 +32,16 @@ function addressToDir(face, a, b, target) {
     .addScaledVector(v, Math.tan(b * QUARTER)).normalize();
 }
 
+/** Does a planet-local point lie in the tile (face, i, j)? */
+function inTile(pos, face, i, j, divisions) {
+  const [n, u, v] = FACES[face];
+  const d = pos.dot(n);
+  if (d <= 0) return false;
+  const a = (Math.atan(pos.dot(u) / d) / QUARTER + 1) * 0.5 * divisions;
+  const b = (Math.atan(pos.dot(v) / d) / QUARTER + 1) * 0.5 * divisions;
+  return Math.floor(a) === i && Math.floor(b) === j;
+}
+
 /** mulberry32 stream seeded from a tile address. */
 function tileRandom(face, i, j, seed) {
   let h = (Math.imul(face + 1, 374761393) + Math.imul(i, 668265263)
@@ -294,7 +304,7 @@ export class ScatterLayer {
         tile.slots.push(variant, this.pools[variant].add(matrix, x, y, z, w));
       };
       this.generate({
-        at, size: this.tileSize, random: tileRandom(face, i, j, this.seed),
+        at, holds: (pos) => inTile(pos, face, i, j, this.divisions), size: this.tileSize, random: tileRandom(face, i, j, this.seed),
         collide: (local, r, soft = false) => (tile.colliders ??= []).push({ local, r, soft }),
       }, emit);
       this.tiles.set(key, tile);

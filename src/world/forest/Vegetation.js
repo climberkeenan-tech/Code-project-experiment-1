@@ -278,6 +278,8 @@ class PlanetVegetation {
     this._grid = new Float32Array(13 * 13 * 4);
     this.towns = (game.settlements?.sites ?? []).filter((s) => s.planet === planet)
       .map((s) => ({ at: s.dir.clone().multiplyScalar(planet.radius + s.height), ...townAxes(s.dir) }));
+    /** The city here, whose plan says where plants may grow. */
+    this.city = planet.city ?? null;
     let seed = 0;
     for (const c of String(d.seed ?? d.name)) seed = (Math.imul(seed, 31) + c.charCodeAt(0)) | 0;
     this.seed = seed;
@@ -344,7 +346,40 @@ class PlanetVegetation {
   _buildable(pos, height) {
     if (this.planet.descriptor.hasOcean && height < 1.2) return false;
     for (const t of this.towns) if (pos.distanceToSquared(t.at) < 88 * 88) return false;
-    return true;
+    return this._wild(pos, 2.5);
+  }
+
+  /** Outside the city, or in one of its parks? `room` metres to spare. */
+  _wild(pos, room = 0) {
+    const c = this.city;
+    if (!c) return true;
+    const u = pos.dot(c.dir) / c.radius;
+    if (u < 0.5) return true;
+    const x = pos.dot(c.x) / u;
+    const z = pos.dot(c.z) / u;
+    if (x * x + z * z > 500 * 500) return true;
+    return c.plan.wild(x, z) && (!room || (c.plan.wild(x + room, z) && c.plan.wild(x - room, z) && c.plan.wild(x, z + room) && c.plan.wild(x, z - room)));
+  }
+
+  /** Trees a city planted along its streets that fall in this tile. */
+  _plantStreet(tile, list) {
+    const { city, planet } = this;
+    if (!city?.plan.trees.length || tile.at(0.5, 0.5, _dir).dot(city.dir) < Math.cos(520 / planet.radius)) return;
+    city.planted ??= city.plan.trees.map((t) => {
+      const pos = new THREE.Vector3().copy(city.dir).multiplyScalar(city.radius).addScaledVector(city.x, t.x).addScaledVector(city.z, t.z).setLength(city.radius + 0.1);
+      return { ...t, pos };
+    });
+    for (const t of city.planted) {
+      if (!tile.holds(t.pos)) continue;
+      const type = TREE_INDEX[t.type];
+      _dir.copy(t.pos).normalize();
+      _q.setFromUnitVectors(UP, _dir).premultiply(_spin.setFromAxisAngle(_dir, t.yaw));
+      const frost = this.world.frost ? 1.9 : 1;
+      list.push({
+        type, pos: t.pos, matrix: new THREE.Matrix4().compose(t.pos, _q, _scale.setScalar(t.scale)), scale: t.scale, yaw: t.yaw,
+        trunk: 0.12, lum: 1.05 * frost, warm: 0.02, r: 1.1 * frost, g: 1.08 * frost, b: frost,
+      });
+    }
   }
 
   /** Trees of one tile; the three detail layers all read the same list. */
@@ -358,6 +393,8 @@ class PlanetVegetation {
 
     const { planet, world } = this;
     const relief = planet.descriptor.relief;
+    this._plantStreet(tile, list);
+    if (!world.trees) return list;
     sampleGrid(planet, tile, TREE_SLOTS, this._grid);
     for (let j = 0; j < TREE_SLOTS; j++) {
       for (let i = 0; i < TREE_SLOTS; i++) {
@@ -427,6 +464,7 @@ class PlanetVegetation {
         const height = readGrid(this._grid, n, (i + 0.5) / n, (j + 0.5) / n, _pos, _normal);
         if (planet.descriptor.hasOcean && height < 1.4) continue;
         if (this.towns.length && this._paved(_pos)) continue;
+        if (this.city && !this._wild(_pos)) continue;
         _dir.copy(_pos).normalize();
         const slope = 1 - _normal.dot(_dir);
         groundMix(planet, _pos, _dir, height, slope, _mix);

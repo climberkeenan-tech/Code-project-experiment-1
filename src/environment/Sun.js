@@ -174,7 +174,10 @@ export class Sun {
       film.auto = low;
       // Under a black sky the meter reads far too dark; don't chase it.
       film.most = d.hasAtmosphere ? 3.8 : 0.8;
-      film.key = d.exposureKey ?? 0.19;
+      // A city at night should read as night: bright signs, dark sky.
+      const town = this.game.cities?.near;
+      const inTown = town ? 1 - THREE.MathUtils.smoothstep(town.away, 450, 900) : 0;
+      film.key = (d.exposureKey ?? 0.19) * (1 - 0.56 * inTown * (town?.city?.night ?? 0));
       const settled = THREE.MathUtils.clamp((1.15 - ctx.altitude / shell - 1) * 10, 0, 1);
       moonlit = d.hasAtmosphere ? settled * THREE.MathUtils.smoothstep(-elevation, 0.11, 0.24) : 0;
       if (moonlit > 0) this._sunDir.copy(nearPlanet.sunDir).addScaledVector(up, -2 * elevation).negate();
@@ -195,7 +198,7 @@ export class Sun {
 
         // Ground mist: thickest at dawn and dusk.
         const mist = Math.exp(-ctx.altitude / 30) * low;
-        air.uFog.value.x = mist * d.hazeDensity * (0.0035 + 0.0085 * Math.exp(-Math.max(0, elevation) * 4.5));
+        air.uFog.value.x = mist * (1 - 0.72 * inTown) * d.hazeDensity * (0.0035 + 0.0085 * Math.exp(-Math.max(0, elevation) * 4.5));
         air.uCenter.value.copy(nearPlanet.group.position);
         air.uGround.value = this._anchor.distanceTo(nearPlanet.group.position) - (this.game.mode === 'onfoot' ? 0 : ctx.altitude);
         air.uSunDir.value.copy(nearPlanet.sunDir);

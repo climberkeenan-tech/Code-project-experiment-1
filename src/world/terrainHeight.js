@@ -63,6 +63,15 @@ export function createTerrainSampler(descriptor) {
     return h;
   }
 
+  /** Height to draw the ground at: lower where paving covers it. */
+  function drawn(x, y, z) {
+    let h = height(x, y, z);
+    for (const pad of pads) {
+      if (pad.sunk && x * pad.dir.x + y * pad.dir.y + z * pad.dir.z > pad.inner) h -= pad.sunk(x, y, z);
+    }
+    return h;
+  }
+
   function wildHeight(x, y, z) {
     // --- Continents: where land rises from the sea ---
     const c = continentNoise.fbm(
@@ -267,6 +276,7 @@ export function createTerrainSampler(descriptor) {
       }
       for (const pad of pads) {
         // Trodden earth: no turf, no leaf litter.
+        if (pad.bare === 0) continue; // parks and verges stay green
         const k = smoothstep(0.55, 1, levelled(pad, dir.x, dir.y, dir.z));
         forest *= 1 - k;
         soil = Math.max(soil, k * 0.95);
@@ -277,7 +287,7 @@ export function createTerrainSampler(descriptor) {
     return target;
   }
 
-  return { height, normal, color, craters, pads };
+  return { height, drawn, normal, color, craters, pads };
 }
 
 /** Quantize x (0..1) into `steps` terraces with smoothed risers. */

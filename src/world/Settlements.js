@@ -99,7 +99,9 @@ export class Settlements {
 
   /** Solid things in whichever town is near, planet-local. */
   get colliders() {
-    return this.near?.town?.colliders ?? [];
+    const town = this.near?.town?.colliders ?? [];
+    const boxes = this.game.cities?.boxesNear(this.game.mode === 'onfoot' ? this.game.onfoot.avatar.position : this.game.player.position) ?? [];
+    return boxes.length ? [...town, ...boxes] : town;
   }
 
   /** World position of a town's centre. */

@@ -97,6 +97,7 @@ export class SurfaceScatter {
     dir.copy(p).sub(this.center).normalize();
     p.addScaledVector(dir, -alt); // now p sits on the surface
     if (!this._isLand(p)) return null;
+    if (this.planet.city && this.game.cities.position(this.planet.city, t1).distanceTo(p) < 500) return null;
     for (const site of this.game.settlements?.sites ?? []) {
       if (site.planet === this.planet && this.game.settlements.position(site, t1).distanceTo(p) < 84) return null;
     }

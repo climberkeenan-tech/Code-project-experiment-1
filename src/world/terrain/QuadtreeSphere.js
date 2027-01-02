@@ -265,7 +265,7 @@ export class QuadtreeSphere {
         dirs[idx * 3] = _dir.x;
         dirs[idx * 3 + 1] = _dir.y;
         dirs[idx * 3 + 2] = _dir.z;
-        heights[idx] = sampler.height(_dir.x, _dir.y, _dir.z);
+        heights[idx] = sampler.drawn(_dir.x, _dir.y, _dir.z);
       }
     }
 

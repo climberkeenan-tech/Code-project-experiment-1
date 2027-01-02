@@ -475,7 +475,8 @@ export class OnFootController {
     const rNow = this._tmp.length();
     this._tmp.divideScalar(rNow);
     const bed = planet.sampler.height(this._tmp.x, this._tmp.y, this._tmp.z);
-    const groundH = Math.max(sea === 'ice' ? Math.max(bed, SEA_LEVEL) : bed, this._floorUnder(rNow - planet.radius));
+    const paved = bed + (this.game.cities?.pavingAt(a.position) ?? 0);
+    const groundH = Math.max(sea === 'ice' ? Math.max(paved, SEA_LEVEL) : paved, this._floorUnder(rNow - planet.radius));
     this._feelHeat(dt, sea === 'lava' ? planet.radius + SEA_LEVEL - rNow : -1, groundH);
     const surfaceR = planet.radius + groundH;
     // Going downhill the feet keep to the ground instead of skipping off it.
