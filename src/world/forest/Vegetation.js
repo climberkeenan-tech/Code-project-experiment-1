@@ -280,6 +280,8 @@ class PlanetVegetation {
       .map((s) => ({ at: s.dir.clone().multiplyScalar(planet.radius + s.height), ...townAxes(s.dir) }));
     /** The city here, whose plan says where plants may grow. */
     this.city = planet.city ?? null;
+    /** Camps keep trees and bushes off their ground. */
+    this.camps = (planet.game.camps?.sites ?? []).filter((c) => c.planet === planet).map((c) => c.dir.clone().multiplyScalar(planet.radius + c.height));
     let seed = 0;
     for (const c of String(d.seed ?? d.name)) seed = (Math.imul(seed, 31) + c.charCodeAt(0)) | 0;
     this.seed = seed;
@@ -346,6 +348,7 @@ class PlanetVegetation {
   _buildable(pos, height) {
     if (this.planet.descriptor.hasOcean && height < 1.2) return false;
     for (const t of this.towns) if (pos.distanceToSquared(t.at) < 88 * 88) return false;
+    for (const c of this.camps) if (pos.distanceToSquared(c) < 25 * 25) return false;
     return this._wild(pos, 2.5);
   }
 

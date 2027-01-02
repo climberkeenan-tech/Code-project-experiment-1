@@ -1126,3 +1126,68 @@
 .touch .trade-fab.in-city, .trade-fab.in-city.touching { left: calc(12px + var(--safe-l)); bottom: calc(14px + var(--safe-b)); }
 .on-foot .hud-banner .title { letter-spacing: 0.06em; text-transform: none; font-weight: 600; color: #fff; }
 .on-foot .hud-banner .subtitle { letter-spacing: 0.02em; text-transform: none; font-size: 15px; color: #e6eef3; opacity: 1; }
+
+/* ---------- on foot: crosshair, health, subtitles, missions ---------- */
+
+.foot-hud { position: absolute; inset: 0; pointer-events: none; font-family: var(--hud-font); color: #f2f6f8; }
+.fh-red { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 42%, rgba(190, 12, 20, 0.62)); }
+.fh-cross { position: absolute; left: 50%; top: 50%; opacity: 0; transition: opacity 0.12s; --open: 6px; filter: drop-shadow(0 0 1px #000); }
+.fh-cross.on { opacity: 1; }
+.fh-cross u { position: absolute; width: 2px; height: 9px; margin: -4.5px -1px; background: #fff; }
+.fh-cross u:nth-child(1) { transform: translateY(calc(-5px - var(--open))); }
+.fh-cross u:nth-child(2) { transform: translateY(calc(5px + var(--open))); }
+.fh-cross u:nth-child(3) { transform: translateX(calc(-5px - var(--open))) rotate(90deg); }
+.fh-cross u:nth-child(4) { transform: translateX(calc(5px + var(--open))) rotate(90deg); }
+.fh-cross s { position: absolute; width: 3px; height: 3px; margin: -1.5px; border-radius: 50%; background: #fff; }
+.fh-cross.hot u, .fh-cross.hot s { background: #ff5d6c; }
+.fh-cross em { position: absolute; width: 22px; height: 22px; margin: -11px; opacity: 0; background:
+  linear-gradient(45deg, transparent 47%, currentColor 47%, currentColor 53%, transparent 53%), linear-gradient(-45deg, transparent 47%, currentColor 47%, currentColor 53%, transparent 53%);
+  -webkit-mask: radial-gradient(circle, transparent 5px, #000 5.5px); mask: radial-gradient(circle, transparent 5px, #000 5.5px); color: #fff; }
+.fh-cross em.hit { animation: fh-mark 0.22s ease-out; }
+.fh-cross em.kill { color: #ff5d6c; animation: fh-mark 0.5s ease-out; }
+@keyframes fh-mark { 0% { opacity: 1; transform: scale(1.35); } 60% { opacity: 1; } 100% { opacity: 0; transform: scale(0.9); } }
+
+.fh-body { position: absolute; left: 50%; bottom: calc(26px + var(--safe-b)); width: 250px; margin-left: -125px; opacity: 0; transition: opacity 0.4s; }
+.fh-body.on { opacity: 1; }
+.fh-health { height: 8px; background: rgba(6, 12, 20, 0.62); }
+.fh-health div { height: 100%; width: 100%; background: #e9f4ee; transition: width 0.15s; }
+.fh-cell { height: 3px; margin-top: 4px; background: linear-gradient(90deg, #7fdcff calc(var(--k, 1) * 100%), rgba(6, 12, 20, 0.62) 0); }
+.fh-cell.wait { background: linear-gradient(90deg, #ffb454 calc(var(--k, 1) * 100%), rgba(6, 12, 20, 0.62) 0); }
+
+.fh-boss { position: absolute; top: calc(58px + var(--safe-t)); left: 50%; width: min(420px, 60vw); transform: translateX(-50%); text-align: center; font-size: 17px; font-weight: 600; text-shadow: 0 1px 4px #000; opacity: 0; transition: opacity 0.4s; }
+.fh-boss.on { opacity: 1; }
+.fh-boss div { height: 7px; margin-top: 6px; background: rgba(6, 12, 20, 0.65); }
+.fh-boss i { display: block; height: 100%; background: #e0a526; transition: width 0.15s; }
+
+.fh-say { position: absolute; left: 50%; bottom: calc(96px + var(--safe-b)); width: min(680px, 84vw); transform: translateX(-50%); text-align: center; font-size: 19px; line-height: 1.35; text-shadow: 0 1px 3px #000, 0 0 12px rgba(0, 0, 0, 0.85); opacity: 0; transition: opacity 0.15s; }
+.fh-say.on { opacity: 1; }
+.fh-say b { font-weight: 600; margin-right: 2px; }
+.fh-say b::after { content: ':'; }
+.fh-say p { display: inline; margin: 0; }
+
+.fh-card { position: absolute; left: 50%; top: 30%; transform: translate(-50%, -50%); text-align: center; text-shadow: 0 2px 14px rgba(0, 0, 0, 0.8); opacity: 0; transition: opacity 0.6s; width: 90vw; }
+.fh-card.on { opacity: 1; }
+.fh-card small { font-size: 17px; color: #ffd479; }
+.fh-card h2 { margin: 2px 0 4px; font-size: clamp(30px, 5vw, 58px); font-weight: 700; line-height: 1.04; }
+.fh-card.big h2 { color: #ffc53d; }
+.fh-card p { margin: 0; font-size: 18px; }
+
+.fh-black { position: absolute; inset: 0; display: grid; place-items: center; background: #05070a; opacity: 0; transition: opacity 0.8s; font-size: 40px; font-weight: 600; color: #e9eef1; }
+.fh-black.on { opacity: 1; transition: opacity 1.5s ease 0.35s; }
+
+.fh-bars i { position: absolute; left: 0; right: 0; height: 0; background: #000; transition: height 0.5s ease; }
+.fh-bars i:first-child { top: 0; }
+.fh-bars i:last-child { bottom: 0; }
+.cine .fh-bars i { height: 11vh; }
+.hud.cine { opacity: 0; transition: opacity 0.3s; }
+.cine .fh-say { bottom: calc(13vh + 8px); }
+
+.touch .fh-say { font-size: 15px; bottom: calc(132px + var(--safe-b)); }
+.touch .fh-body { width: 170px; margin-left: -85px; bottom: calc(10px + var(--safe-b)); }
+.touch-layer.foot .fire, .touch-layer.foot.can-use .fire { display: flex; right: calc(238px + var(--safe-r)); bottom: calc(112px + var(--safe-b)); }
+@media (orientation: portrait) { .touch-layer.foot .fire, .touch-layer.foot.can-use .fire { right: calc(20px + var(--safe-r)); bottom: calc(222px + var(--safe-b)); } }
+.fh-skip { position: absolute; right: 28px; bottom: calc(11vh + 14px); font-size: 14px; color: rgba(255, 255, 255, 0.75); text-shadow: 0 1px 3px #000; opacity: 0; transition: opacity 0.4s ease 0.8s; }
+.fh-skip.on { opacity: 1; }
+.fh-say.radio p { font-style: normal; color: #dfe9ee; }
+.scene .trade-fab, .scene .touch-layer { opacity: 0 !important; }
+.scene .touch-layer { transition: opacity 0.3s; }

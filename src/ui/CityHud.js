@@ -45,7 +45,10 @@ export class CityHud {
     this.time = 0;
     this._was = {};
     const on = (name, fn) => game.events.on(name, fn);
-    on('city:task', (t) => this._task(t));
+    // The story's task shows whenever no city job is on.
+    on('city:task', (t) => { this.job = t; this._task(t ?? this.story ?? null); });
+    on('story:task', (t) => { this.story = t; if (!this.job) this._task(t); });
+    on('story:aim', (t) => { this.story = t; if (!this.job) this.task = t; });
     on('city:note', ({ title, sub = '' }) => hud.showBanner(title, sub, 3.2));
     on('city:paid', ({ amount, why }) => hud.toast(why, `+${amount.toLocaleString('en-US')} cr`));
     on('city:hint', (text) => { this.hint = text; });
@@ -222,7 +225,7 @@ export class CityHud {
     // The way to the target, worked out again now and then.
     const t = task?.target;
     if (t && task.type !== 'race') {
-      if (this.time > (this._routeAt ?? 0)) { this._routeAt = this.time + 0.8; this.route = findRoute(city.plan, me, t); }
+      if (this.time > (this._routeAt ?? 0)) { this._routeAt = this.time + 0.8; this.route = Math.hypot(t.x - me.x, t.z - me.z) < 45 ? [me, t] : findRoute(city.plan, me, t); }
       ctx.strokeStyle = '#ffc53d';
       ctx.lineWidth = 7 / Math.sqrt(k);
       ctx.lineJoin = ctx.lineCap = 'round';

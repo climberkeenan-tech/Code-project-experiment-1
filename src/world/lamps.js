@@ -89,6 +89,16 @@ export class Lamps {
       }
       lampUniforms.uLampUp.value.copy(town.up);
     }
+    const camp = game.camps?.near?.camp;
+    if (camp && camp.night.value > 0.02) {
+      const centre = game.camps.near.planet.group.position;
+      for (const lamp of camp.lamps) {
+        _p.copy(lamp.at).add(centre);
+        const d = _p.distanceTo(eye);
+        if (d < 110) list.push({ d, x: _p.x, y: _p.y, z: _p.z, lamp, power: camp.night.value * camp.flicker });
+      }
+      lampUniforms.uLampUp.value.copy(game.camps.near.dir);
+    }
     list.sort((a, b) => a.d - b.d);
     const n = Math.min(list.length, this.limit);
     for (let i = 0; i < n; i++) {

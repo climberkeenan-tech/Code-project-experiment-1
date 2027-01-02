@@ -65,7 +65,9 @@ export class TargetOverlay {
     const player = game.player;
     if (game.paused || !player || !player.alive) return;
 
+    if (game.onfoot?.cinema) return;
     this._drawTowns(ctx, game);
+    this._drawTale(ctx, game);
 
     if (game.mode === 'onfoot') {
       const { near } = game.settlements ?? {};
@@ -264,6 +266,20 @@ export class TargetOverlay {
   /** Settlements on the planet you're at: a name and distance to steer by. */
   _drawTowns(ctx, game) {
     const cam = game.engine.camera;
+    const streets = game.mode === 'onfoot' && game.cities?.near?.city?.ready && Math.hypot(game.cities.near.city.me.x, game.cities.near.city.me.z) < 520;
+    for (const site of streets ? [] : game.camps?.sites ?? []) {
+      if (!(site.away < 1400) || site.away < 60 || (site.camp && !site.gang?.left) || game.mode !== 'onfoot') continue;
+      const p = this._screen(game.camps.position(site, this._toObj, 16), cam);
+      if (!p.onScreen) continue;
+      const style = `rgba(255, 120, 92, ${site.away < 1100 ? 0.9 : 0.9 * (1400 - site.away) / 300})`;
+      ctx.strokeStyle = style;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - 6); ctx.lineTo(p.x + 6.5, p.y + 5); ctx.lineTo(p.x - 6.5, p.y + 5);
+      ctx.closePath();
+      ctx.stroke();
+      this._label(ctx, p.x, p.y - 16, `${site.found ? site.name : 'Raiders'} · ${Math.round(site.away)} m`, style, 0);
+    }
     // Cities first: their names keep the room.
     for (const site of game.cities?.sites ?? []) {
       const at = game.cities.position(site, this._toObj, 0, 0, 120);
@@ -272,7 +288,7 @@ export class TargetOverlay {
       const p = this._screen(at, cam);
       if (!p.onScreen) continue;
       const over = this._fwd.copy(cam.position).sub(at).normalize().dot(site.dir) > -0.02;
-      const style = `rgba(255, 150, 205, ${over ? 0.95 : 0.4})`;
+      const style = `rgba(255, 216, 236, ${over ? 0.95 : 0.4})`;
       ctx.fillStyle = style;
       for (const [dx, h] of [[-6, 7], [-1.5, 13], [3, 9]]) ctx.fillRect(p.x + dx, p.y + 5 - h, 3.5, h);
       const far = dist > 1000 ? `${(dist / 1000).toFixed(1)} km` : `${Math.round(dist)} m`;
@@ -297,6 +313,25 @@ export class TargetOverlay {
       const far = dist > 1000 ? `${(dist / 1000).toFixed(1)} km` : `${Math.round(dist)} m`;
       this._label(ctx, p.x, p.y - 16, `${site.discovered ? site.name.toUpperCase() : 'SETTLEMENT'} · ${far}`, style, 0);
     }
+  }
+
+  /** Where the story goes next, unless the city's own display shows it. */
+  _drawTale(ctx, game) {
+    const task = game.story?.task;
+    if (!task?.world || (task.target && game.cities.near?.city?.ready)) return;
+    const cam = game.engine.camera;
+    const at = task.world(this._toObj);
+    const d = at.distanceTo(cam.position);
+    if (d < 8) return;
+    const p = this._screen(at, cam);
+    const style = 'rgba(255, 197, 61, 0.97)';
+    if (!p.onScreen) { this._drawArrow(ctx, p.x, p.y, style); return; }
+    ctx.fillStyle = style;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y + 9); ctx.lineTo(p.x + 8, p.y - 3); ctx.lineTo(p.x, p.y - 7); ctx.lineTo(p.x - 8, p.y - 3);
+    ctx.closePath();
+    ctx.fill();
+    this._label(ctx, p.x, p.y - 20, `${task.label} · ${d > 1000 ? `${(d / 1000).toFixed(1)} km` : `${Math.round(d)} m`}`, style, 0);
   }
 
   /** Text with a dark edge, moved up if something is already written there. */

@@ -53,6 +53,9 @@ export class PersonMotion {
     this._actions = new Map();
     this._pose = this.idle;
     this._poseMix = 0;
+    // The mixer only writes a bone when its clip moves it, so whatever was
+    // added on top (a turned head, a raised arm) is taken off again first.
+    this._bones = Object.values(person.bones).map((bone) => ({ bone, turn: bone.quaternion.clone(), at: bone.position.clone() }));
   }
 
   _action(name) {
@@ -127,7 +130,9 @@ export class PersonMotion {
       action.setEffectiveTimeScale(gait ? 0 : 1);
       if (gait) action.time = ((this.phase + footStart.get(name)) % 1) * action.getClip().duration;
     }
+    for (const b of this._bones) { b.bone.quaternion.copy(b.turn); b.bone.position.copy(b.at); }
     this.mixer.update(dt);
+    for (const b of this._bones) { b.turn.copy(b.bone.quaternion); b.at.copy(b.bone.position); }
   }
 
   dispose() {

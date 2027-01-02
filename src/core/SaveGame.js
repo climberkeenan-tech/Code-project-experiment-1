@@ -138,6 +138,7 @@ export class SaveGame {
     }
 
     this.game.jobs?.restore(data.jobs);
+    this.game.story?.restore(data.story);
 
     // Accept both the legacy `discovered` and the v2 `discoveredSites`.
     const sites = Array.isArray(data.discoveredSites) ? data.discoveredSites
@@ -165,6 +166,7 @@ export class SaveGame {
       missionIndex: this.game.missions?.index ?? 0,
       guide: this.game.guide?.step ?? 99,
       jobs: this.game.jobs?.serialize(),
+      story: this.game.story?.serialize(),
       discoveredSites: this.game.poi
         ? this.game.poi.sites.filter((s) => s.discovered).map((s) => s.id)
         : [],

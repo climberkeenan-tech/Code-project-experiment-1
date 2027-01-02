@@ -38,7 +38,11 @@ import { ApproachScatter } from './world/ApproachScatter.js';
 import { Cities } from './world/city/Cities.js';
 import { Police } from './world/city/Police.js';
 import { CityJobs } from './missions/CityJobs.js';
+import { Story } from './missions/Story.js';
 import { CityHud } from './ui/CityHud.js';
+import { FootHud } from './ui/FootHud.js';
+import { Fight } from './onfoot/Fight.js';
+import { RaiderCamps } from './world/RaiderCamps.js';
 import { Settlements } from './world/Settlements.js';
 import { POISystem } from './exploration/POISystem.js';
 import { SaveGame } from './core/SaveGame.js';
@@ -107,6 +111,8 @@ game.settlements = game.addSystem('settlements', new Settlements(game));
 game.cities = game.addSystem('cities', new Cities(game));
 game.police = game.addSystem('police', new Police(game));
 game.cityJobs = game.addSystem('cityJobs', new CityJobs(game));
+game.fight = game.addSystem('fight', new Fight(game));
+game.camps = game.addSystem('camps', new RaiderCamps(game));
 
 // --- Exploration: discoverable sites + persistence ---
 const poi = new POISystem(game);
@@ -156,6 +162,8 @@ game.addSystem('guide', new FirstSteps(game));
 
 // --- Work given out by the people in the towns ---
 game.addSystem('jobs', new TownJobs(game));
+// The story, told by people in the cities.
+game.story = game.addSystem('story', new Story(game));
 
 const explosions = new Explosions(game);
 game.explosions = explosions;
@@ -190,6 +198,7 @@ game.addSystem('weather', new Weather(game));
 const hud = new HUD(game);
 game.addSystem('hud', hud);
 game.addSystem('cityHud', new CityHud(game, hud));
+game.addSystem('footHud', new FootHud(game, hud));
 game.addSystem('radar', new Radar(game, hud.refs.radar));
 game.addSystem('targets', new TargetOverlay(game));
 game.shop = game.addSystem('shop', new Shop(game));

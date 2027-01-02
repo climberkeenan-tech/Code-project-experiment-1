@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { Rng } from '../../core/math/rng.js';
 import { findRoute } from './routes.js';
+import { Gang } from '../../onfoot/Gang.js';
+import { Ground } from '../../onfoot/Ground.js';
 
 /**
  * The Wardens: a city's police. Stealing cars, crashing and shooting raise the
@@ -36,7 +38,12 @@ export class Police {
       else if (speed > 5) this.crime('crash', site, 0.12 + speed / 90);
       site.city.crowd?.scare(other.x, other.z, 8 + speed * 0.5);
     });
+    /** Wardens out of their cars. */
+    this.squads = [];
     game.events.on('onfoot:left', () => this._clear());
+    game.events.on('gang:hit', ({ m, mine }) => { if (mine && m.gang.kind === 'warden') this.crime('ram', this.site, 0.16); });
+    game.events.on('gang:down', ({ gang, mine }) => { if (mine && gang.kind === 'warden') this.crime('ram', this.site, 0.5); });
+    game.events.on('foot:down', ({ by }) => { if (by?.kind === 'warden') this._caught = 0.9; });
   }
 
   get stars() { return this.heat >= 1 ? Math.min(TOP, Math.floor(this.heat)) : 0; }
@@ -55,6 +62,18 @@ export class Police {
       this.last = { x: me.x, z: me.z };
       this.game.events.emit('police:wanted', { stars: this.stars, why: WHY[kind] ?? 'Disturbance' });
     }
+  }
+
+  /** Somebody gave the order: so many stars, now. */
+  order(site, stars, why = 'All units') {
+    this.site = site;
+    this.grace = 0;
+    this.heat = Math.max(this.heat, stars + 0.3);
+    this.fines += stars * 90;
+    this.unseen = 0;
+    const { me } = site.city;
+    this.last = { x: me.x, z: me.z };
+    this.game.events.emit('police:wanted', { stars: this.stars, why });
   }
 
   _sees(u) {
@@ -100,6 +119,8 @@ export class Police {
   }
 
   _clear() {
+    for (const q of this.squads) q.dispose();
+    this.squads.length = 0;
     for (const u of [...this.units]) this._remove(u);
     if (this.heat >= 1) this.game.events.emit('police:clear', { quiet: true });
     this.heat = 0;
@@ -119,11 +140,17 @@ export class Police {
     this.grace = Math.max(0, (this.grace ?? 0) - dt);
     const { me } = city;
     const { stars } = this;
+    for (let i = this.squads.length - 1; i >= 0; i--) {
+      const q = this.squads[i];
+      if (q.left === 0 ? (q.over = (q.over ?? 0) + dt) > 6 : !stars && q.alert <= 0 && (q.over = (q.over ?? 0) + dt) > 12) { q.dispose(); this.squads.splice(i, 1); }
+    }
     if (!stars) {
       this.heat = Math.max(0, this.heat - dt / 45);
       for (const u of [...this.units]) { this._chase(u, dt, null); if (Math.hypot(u.x - me.x, u.z - me.z) > 120) this._remove(u); }
       return;
     }
+    if (this._caught > 0) { this._caught -= dt; if (this._caught <= 0) { this._arrest(); return; } }
+    if (stars >= 3 && me.foot && me.h < 20) this._deploy();
     const want = Math.min(stars + (stars > 2 ? 1 : 0), game.engine.isMobile ? 4 : 6);
     this._next = (this._next ?? 0) - dt;
     if (this.units.length < want && this._next <= 0) { this._spawn(); this._next = 2.2; }
@@ -173,8 +200,22 @@ export class Police {
     this.holding = 0;
     this.grace = 7;
     for (const u of this.units) u.siren = false;
+    for (const q of this.squads) q.calm();
+    this._caught = 0;
     game.events.emit('police:arrest', { fine, stars, stolen });
     game.audio?.playTone?.({ type: 'triangle', freq: 300, freqEnd: 110, duration: 0.9, gain: 0.2 });
+  }
+
+  /** Two officers step out of a car that has come to a stop close by. */
+  _deploy() {
+    const { city } = this.site;
+    if (this.squads.reduce((n, q) => n + q.left, 0) >= (this.game.engine.isMobile ? 2 : 4)) return;
+    const u = this.units.find((c) => !c.emptied && Math.abs(c.v) < 2 && c.h < 1 && Math.hypot(c.x - city.me.x, c.z - city.me.z) < 34);
+    if (!u) return;
+    u.emptied = true;
+    const side = (k) => ({ x: u.x + Math.cos(u.yaw) * k * (u.wide + 0.7), z: u.z - Math.sin(u.yaw) * k * (u.wide + 0.7), yaw: u.yaw, hp: 120 });
+    this._streets = this._streets?.site === this.site ? this._streets : Ground.ofCity(this.site);
+    this.squads.push(new Gang(this.game, this._streets, { kind: 'warden', people: [side(1), side(-1)], damage: 5, angry: true, leash: 90 }));
   }
 
   /** Drive one patrol car towards the quarry, or home when there is none. */

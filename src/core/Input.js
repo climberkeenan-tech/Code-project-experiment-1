@@ -123,6 +123,8 @@ export class Input {
     this._onPointerMove = this._onPointerMove.bind(this);
     this._onPointerDown = this._onPointerDown.bind(this);
     this._onPointerUp = this._onPointerUp.bind(this);
+    // The right button aims.
+    window.addEventListener('contextmenu', (e) => { if (this.mode === 'foot' && !this.menuOpen) e.preventDefault(); });
     this._onBlur = this._onBlur.bind(this);
 
     window.addEventListener('keydown', this._onKeyDown);

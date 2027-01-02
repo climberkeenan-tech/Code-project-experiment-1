@@ -66,6 +66,8 @@ export class OnFootController {
       /** Speed along the ground, m/s. */
       velocity: new THREE.Vector3(),
     };
+    /** While set, directs the camera instead of the player. */
+    this.cinema = null;
     this.explorer = new Explorer(game.engine.scene);
     this.firstPerson = false;
     /** Cars and the hoverbike. */
@@ -144,12 +146,20 @@ export class OnFootController {
     }
 
     const call = game.input.consumeCall();
+    const { fight } = game;
+    if (fight.down > 0 || this.cinema) {
+      // Knocked out, or watching: nothing answers.
+      const { walk } = game.input;
+      walk.moveX = walk.moveZ = walk.turnX = walk.turnY = walk.lookX = walk.lookY = 0;
+      walk.jump = walk.sprint = false;
+    }
     this.driving.idle(dt);
     if (this.driving.car) {
       const { driving } = this;
       if (call) { driving.horn(); game.events.emit('drive:horn', driving.car); }
       if (game.input.consumeView()) this.firstPerson = !this.firstPerson;
       driving.update(dt);
+      fight.play(dt);
       this.scatter?.update(dt, this.avatar.position);
       this._updateBreath(dt);
       const quick = driving.speed > 9 && !driving.flying;
@@ -184,7 +194,19 @@ export class OnFootController {
     const ride = this.driving.offer();
     const local = person || ride ? null : game.cities?.personNear(this.avatar.position);
 
-    if (nearBag) {
+    const tale = game.story?.offer();
+    const box = game.camps?.boxNear(this.avatar.position);
+
+    if (this.cinema) {
+      this._emitPrompt('');
+      if (interact) game.story?.skip();
+    } else if (tale) {
+      this._emitPrompt(tale.text);
+      if (interact) tale.act();
+    } else if (box) {
+      this._emitPrompt(box.locked ? 'Locked while the camp is held' : 'Press E — Open the strongbox');
+      if (interact && !box.locked) game.camps.open(box.site);
+    } else if (nearBag) {
       this._emitPrompt('Press E — Recover your ore');
       if (interact) this._recoverBag();
     } else if (person) {
@@ -209,6 +231,7 @@ export class OnFootController {
     if (!this._active) return; // just boarded
     if (game.input.consumeView()) this.firstPerson = !this.firstPerson;
     this._updateCamera(dt);
+    fight.play(dt);
     this._updateBody(dt);
   }
 
@@ -416,14 +439,16 @@ export class OnFootController {
     a.up.copy(a.position).sub(center).normalize();
 
     // Yaw: rotate forward around up; keep it tangent.
-    const turn = w.lookX * YAW_RATE * dt + w.turnX * MOUSE_TURN;
+    const { zoom } = this.game.fight;
+    const steady = 1 - zoom * 0.5;
+    const turn = (w.lookX * YAW_RATE * dt + w.turnX * MOUSE_TURN) * steady;
     if (turn) a.forward.applyAxisAngle(a.up, -turn);
     a.forward.addScaledVector(a.up, -a.forward.dot(a.up));
     if (a.forward.lengthSq() < 1e-6) a.forward.set(0, 0, -1); // degenerate guard
     a.forward.normalize();
 
     // Pitch (look up/down), clamped.
-    a.pitch = clamp(a.pitch - w.lookY * PITCH_RATE * dt - w.turnY * MOUSE_TURN, -1.3, 1.2);
+    a.pitch = clamp(a.pitch - (w.lookY * PITCH_RATE * dt + w.turnY * MOUSE_TURN) * steady, -1.3, 1.2);
 
     // Right vector for strafing.
     this._right.crossVectors(a.forward, a.up).normalize();
@@ -465,7 +490,7 @@ export class OnFootController {
       // A half-pushed stick walks; full is a run; wading slows you down.
       const wading = hasOcean ? clamp((seaLevel - radial) / FLOAT_DEPTH, 0, 1) : 0;
       const jetting = this._burn(dt, w);
-      const pace = jetting ? JET_PACE : (w.sprint ? SPRINT_SPEED : RUN_SPEED) * (1 - wading * 0.55);
+      const pace = jetting ? JET_PACE : (w.sprint && zoom < 0.3 ? SPRINT_SPEED : RUN_SPEED) * (1 - wading * 0.55) * (1 - zoom * 0.45);
       a.velocity.addScaledVector(a.up, -a.velocity.dot(a.up));
       const rate = jetting ? 1.7 : !a.grounded ? AIR_CONTROL : this._move.lengthSq() > 0.01 ? SPEED_UP : SLOW_DOWN;
       a.velocity.lerp(this._move.multiplyScalar(pace), damp(rate, dt));
@@ -479,7 +504,7 @@ export class OnFootController {
 
     // Solid props: trees, palms and ore rocks can't be walked through.
     this._local2.copy(a.position).sub(center);
-    for (const colliders of [this.scatter?.colliders, this.game.vegetation?.colliders, this.game.settlements?.colliders]) {
+    for (const colliders of [this.scatter?.colliders, this.game.vegetation?.colliders, this.game.settlements?.colliders, this.game.camps?.colliders]) {
       if (!colliders) continue;
       for (const c of colliders) {
         if (c.dead) continue;
@@ -564,11 +589,28 @@ export class OnFootController {
     return lit;
   }
 
+  /** Everything people have put up around here. */
+  _built() {
+    const { settlements, camps } = this.game;
+    const camp = camps?.colliders ?? [];
+    return camp.length ? [...(settlements?.colliders ?? []), ...camp] : settlements?.colliders ?? [];
+  }
+
+  /** Turn the view towards a direction, by a share of the way. */
+  lookAlong(dir, k) {
+    const a = this.avatar;
+    const up = dir.dot(a.up);
+    this._tmp.copy(dir).addScaledVector(a.up, -up);
+    if (this._tmp.lengthSq() < 1e-4) return;
+    a.forward.lerp(this._tmp.normalize(), Math.min(1, k)).normalize();
+    a.pitch = lerp(a.pitch, Math.asin(clamp(up, -1, 1)), Math.min(1, k));
+  }
+
   /** Height of the highest roof, deck or step right under the feet, or -Infinity. */
   _floorUnder(feet) {
     let best = -Infinity;
     const { radius } = this.planet;
-    for (const c of this.game.settlements?.colliders ?? []) {
+    for (const c of this._built()) {
       if (!c.box || c.dead) continue;
       const off = this._push.copy(this._local2).sub(c.local);
       const { box } = c;
@@ -603,7 +645,8 @@ export class OnFootController {
     this.explorer.update(dt, {
       position: a.position, up: a.up, velocity: a.velocity, look: a.forward,
       grounded: a.grounded || this._coyote > 0, swimming: this.swimming, under: this.eyeUnder,
-      jet: this.jet, fall: a.vVel, visible: !this.firstPerson,
+      jet: this.jet, fall: a.vVel, visible: !this.firstPerson || !!this.cinema, faceLook: (this.game.fight.out > 0.2 || !!this.cinema) && !this.swimming,
+      pose: (e) => this.game.fight.dress(e),
     });
     if (this.explorer.stepped && !this.swimming) this.game.events.emit('onfoot:step', a.velocity.length() / 16);
   }
@@ -624,7 +667,7 @@ export class OnFootController {
       this._eye.copy(a.position).addScaledVector(a.up, EYE_HEIGHT + lift);
     } else {
       const pivot = this._push.copy(a.position).addScaledVector(a.up, PIVOT_HEIGHT + lift);
-      const shoulder = SHOULDER * clamp(this._boom / BOOM, 0.35, 1);
+      const shoulder = SHOULDER * clamp(this._boom / BOOM, 0.35, 1) + 0.24 * this.game.fight.zoom;
       pivot.addScaledVector(this._right, shoulder);
       const clear = this._clearBoom(pivot);
       // Snap in so nothing ever blocks the view; drift back out.
@@ -633,12 +676,13 @@ export class OnFootController {
       this._liftAboveGround(this._eye);
     }
 
+    if (this.cinema) { this.cinema(dt, cam, a); return; }
     cam.position.copy(this._eye);
     cam.up.copy(a.up);
     cam.lookAt(this._lookTarget.copy(this._eye).add(this._look));
 
     const rush = clamp((a.velocity.length() - RUN_SPEED) / (SPRINT_SPEED - RUN_SPEED), 0, 1);
-    const targetFov = (this.firstPerson ? 70 : 58) + rush * 7;
+    const targetFov = (this.firstPerson ? 70 : 58) + rush * 7 - this.game.fight.zoom * 13;
     if (Math.abs(cam.fov - targetFov) > 0.05) {
       cam.fov = lerp(cam.fov, targetFov, damp(5, dt));
       cam.updateProjectionMatrix();
@@ -649,7 +693,7 @@ export class OnFootController {
   _clearBoom(pivot) {
     const a = this.avatar;
     const center = this.planet.group.position;
-    let reach = BOOM;
+    let reach = BOOM * (1 - 0.45 * this.game.fight.zoom);
     const back = this._swim.copy(this._look).negate();
     const flat = Math.hypot(back.dot(a.forward), back.dot(this._right));
     const block = (at, r, height) => {
@@ -674,7 +718,7 @@ export class OnFootController {
         block(this._tmp, c.r + 0.25, c.r > 0.7 ? c.r * 1.3 : 12);
       }
     }
-    for (const c of this.game.settlements?.colliders ?? []) {
+    for (const c of this._built()) {
       if (c.person) continue;
       this._tmp.copy(c.local).add(center);
       if (this._tmp.distanceToSquared(pivot) > (c.r + BOOM + 1) ** 2) continue;

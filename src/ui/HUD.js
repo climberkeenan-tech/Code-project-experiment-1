@@ -151,10 +151,7 @@ export class HUD {
       this._setText('jobHint', goal.hint);
       this.refs.job.classList.toggle('done', goal.done);
     });
-    game.events.on('guide:finished', ({ credits }) => {
-      setTimeout(() => this.refs.goal.classList.remove('visible'), 1800);
-      this.showBanner('The Frontier Is Yours', `first flight complete · +${credits} cr`, 5);
-    });
+    game.events.on('guide:finished', () => setTimeout(() => this.refs.goal.classList.remove('visible'), 1500));
     game.events.on('comms:line', (line) => this._comms.push({ ...line, at: this.game.engine.elapsed + (line.delay ?? 0) }));
     game.events.on('leviathan:contact', () => {
       this.showBanner('⚠ OBSIDIAN LEVIATHAN ⚠', 'enemy fortress — its garrison is endless', 5);

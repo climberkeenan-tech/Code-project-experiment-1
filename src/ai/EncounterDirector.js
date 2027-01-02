@@ -149,7 +149,7 @@ export class EncounterDirector {
 
     // Mission fights are curated: no ambient territorial spawns while a
     // contract is live — random hostiles resume the moment it ends.
-    if (this.game.missions?.active) return;
+    if (this.game.missions?.active || this.game.story?.airborne) return;
 
     const game = this.game;
     const player = game.player;

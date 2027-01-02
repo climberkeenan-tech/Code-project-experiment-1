@@ -90,7 +90,9 @@ export class CityJobs {
   /** A kerbside spot between two distances from the player. */
   _kerb(lo, hi, from = this.city.me) {
     const { plan } = this.city;
-    for (let i = 0; i < 90; i++) {
+    let best = null;
+    let least = Infinity;
+    for (let i = 0; i < 140; i++) {
       const s = this.rng.pick(plan.streets);
       const p = s.from + (s.to - s.from) * this.rng.range(0.25, 0.75);
       const side = this.rng.chance(0.5) ? 1 : -1;
@@ -100,16 +102,20 @@ export class CityJobs {
       const spot = at(road);
       const d = Math.hypot(spot.x - from.x, spot.z - from.z);
       const stand = at(walk);
-      if (d < lo || d > hi || !plan.blockAt(stand.x, stand.z) || this.city.pushOut(stand.x, stand.z, 0.5, 0.2)) continue;
-      return { ...spot, h: 0, stand };
+      const miss = Math.max(0, lo - d, d - hi);
+      if (miss > least || !plan.blockAt(stand.x, stand.z) || this.city.pushOut(stand.x, stand.z, 0.5, 0.2)) continue;
+      // Parked the way traffic runs on that side.
+      best = { ...spot, h: 0, stand, yaw: s.alongX ? (side * Math.PI) / 2 : side > 0 ? Math.PI : 0 };
+      least = miss;
+      if (!miss) break;
     }
-    return { x: plan.crossings[0].x, z: plan.crossings[0].z, h: 0, stand: plan.crossings[0] };
+    return best ?? { yaw: 0, x: plan.crossings[0].x, z: plan.crossings[0].z, h: 0, stand: plan.crossings[0] };
   }
 
   // --- Cabs -------------------------------------------------------------------
 
   _cab() {
-    if (!this.site) return;
+    if (!this.site || this.game.story?.busy) return;
     this.streak = 0;
     this._hail();
     this.game.events.emit('city:note', { title: 'On duty', sub: 'Fares pay by the metre, and tip for speed and a smooth ride' });
@@ -164,7 +170,7 @@ export class CityJobs {
   // --- Parcels ----------------------------------------------------------------
 
   _parcels() {
-    if (!this.site) return;
+    if (!this.site || this.game.story?.busy) return;
     const stops = [];
     let from = this.city.me;
     for (let i = 0; i < 4; i++) { const s = this._kerb(110, 300, from); stops.push(s); from = s; }
@@ -233,7 +239,9 @@ export class CityJobs {
   _races(me) {
     const { driving } = this.game.onfoot;
     let hint = null;
+    const { busy } = this.game.story ?? {};
     for (const s of this.starts) {
+      if (busy) { s.mark.visible = false; continue; }
       const d = Math.hypot(me.x - s.x, me.z - s.z);
       s.mark.visible = true;
       if (d > 6 || me.h > 3) continue;
@@ -364,6 +372,7 @@ export class CityJobs {
     if (place === 1) rec.wins++;
     this._end();
     this._pay(prize, s.name);
+    this.game.events.emit('city:race', { name: s.name, place, time });
     const nth = ['1st', '2nd', '3rd', '4th'][place - 1];
     this.game.events.emit('city:note', { title: place === 1 ? 'You won' : `${nth} place`, sub: `${time.toFixed(1)} s${record ? ', a new best' : ''} · +${money(prize)}`, big: true });
   }

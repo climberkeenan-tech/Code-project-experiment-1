@@ -33,6 +33,7 @@ const _e = new THREE.Euler();
 const _spot = {};
 const _hand = new THREE.Vector3();
 const _pole = new THREE.Vector3();
+const _rise = new THREE.Vector3(); // _pin needs the others
 
 export class Driving {
   /** @param {import('../core/Game.js').Game} game @param {import('./OnFootController.js').OnFootController} onfoot */
@@ -43,6 +44,8 @@ export class Driving {
     this.car = null;
     /** The last one left standing somewhere. */
     this.left = null;
+    /** Others put somewhere for the player to take. */
+    this.props = [];
     this.night = { value: 0 };
     this.speed = 0;
     this.shake = 0;
@@ -65,6 +68,7 @@ export class Driving {
       const at = this._at(this.left, _v);
       if (at.distanceTo(a.position) < this.left.half + REACH) return { car: this.left, own: true };
     }
+    for (const car of this.props) if (car.planet === planet && this._at(car, _v).distanceTo(a.position) < car.half + REACH) return { car, own: true };
     const site = this.game.cities?.near;
     if (!site?.city?.traffic || site.planet !== planet) return null;
     const p = this.game.cities.locate(site, a.position, _spot);
@@ -88,8 +92,9 @@ export class Driving {
     const a = onfoot.avatar;
     const { planet } = onfoot;
     if (own) {
-      this.car = this.left;
-      this.left = null;
+      this.car = source;
+      if (source === this.left) this.left = null;
+      else this.props.splice(this.props.indexOf(source), 1);
       a.position.copy(this._at(this.car, _v));
     } else {
       const site = game.cities.near;
@@ -141,6 +146,24 @@ export class Driving {
     this.left = car;
     game.audio?.playTone?.({ type: 'sawtooth', freq: 620, freqEnd: 90, duration: 1.1, gain: 0.08 });
     return true;
+  }
+
+  /** Stand a vehicle in a city street for the player to take. */
+  place(kind, site, x, z, yaw, paint) {
+    const car = this._make(kind, new THREE.Color(paint ?? 0xffffff));
+    car.planet = site.planet;
+    car.local = this.game.cities.position(site, new THREE.Vector3(), x, z, 0.1).sub(site.planet.group.position);
+    car.fwd.copy(site.x).multiplyScalar(Math.sin(yaw)).addScaledVector(site.z, Math.cos(yaw));
+    this._dress(car);
+    this.props.push(car);
+    return car;
+  }
+
+  dropProp(car) {
+    const i = this.props.indexOf(car);
+    if (i < 0) return;
+    this._undress(car);
+    this.props.splice(i, 1);
   }
 
   /** Hand the vehicle left behind earlier back to the city, or let it go. */
@@ -222,6 +245,7 @@ export class Driving {
   clear() {
     if (this.car) { this._undress(this.car); this.car = null; this.sound.stop(); this.game.events.emit('drive:left', null); }
     this._park();
+    for (const car of [...this.props]) this.dropProp(car);
   }
 
   /** Runs every frame on foot: the vehicle that was left, and nightfall. */
@@ -229,11 +253,21 @@ export class Driving {
     this.time += dt;
     const { planet, avatar: a } = this.onfoot;
     this.night.value = 1 - THREE.MathUtils.smoothstep(planet.sunDir.dot(a.up), -0.04, 0.16);
+    for (const car of [...this.props]) {
+      const away = car.planet === planet ? this._at(car, _v).distanceTo(a.position) : Infinity;
+      if (away > (car.story ? 2500 : 300)) this.dropProp(car); else if (away < 700) this._rest(car, dt);
+    }
     const { left } = this;
     if (!left) return;
     if (left.planet !== planet || this._at(left, _v).distanceTo(a.position) > 900) { this._park(); return; }
+    this._rest(left, dt);
+  }
+
+  /** Nobody in it: it settles and stays. */
+  _rest(left, dt) {
+    const { planet } = left;
     // It settles to the ground by itself.
-    const up = _n.copy(left.local).normalize();
+    const up = _rise.copy(left.local).normalize();
     left.radius = left.local.length();
     const floor = this._floor(planet, _v, up, left.radius) + planet.radius;
     const gap = left.radius - floor;
@@ -431,9 +465,9 @@ export class Driving {
       }
       this._traffic(car, a, site);
     }
-    for (const list of [onfoot.scatter?.colliders, game.vegetation?.colliders, game.settlements?.near?.town ? game.settlements.colliders : null]) {
+    for (const list of [onfoot.scatter?.colliders, game.vegetation?.colliders, game.settlements?.near?.town ? game.settlements.colliders : null, game.camps?.colliders]) {
       for (const c of list ?? []) {
-        if (c.dead || c.person || (c.box && site?.city)) continue;
+        if (c.dead || c.person || (c.box && site?.city && !c.camp)) continue;
         for (const o of [reach, -reach]) {
           _w.copy(a.position).addScaledVector(car.fwd, o).sub(centre).sub(c.local);
           const along = _w.dot(a.up);
