@@ -224,10 +224,10 @@ const WALL_FRAG = /* glsl */ `
 `;
 
 const WALL_MAIN = /* glsl */ `
-  float shop = step(vWallUv.y, 4.8) * step(0.5, vGlass.w);
+  float shop = step(vWallUv.y, 4.8) * step(0.4, vGlass.w);
   float storey = mix(vWall.z, 4.8, shop);
   float pane = mix(vWall.y, 4.2, shop);
-  vec2 m = vec2(vWallUv.x, vWallUv.y - mix(4.8 * step(0.5, vGlass.w), 0.0, shop));
+  vec2 m = vec2(vWallUv.x, vWallUv.y - mix(4.8 * step(0.4, vGlass.w), 0.0, shop));
   vec2 size = vec2(pane, storey);
   vec2 cell = floor(m / size);
   vec2 f = fract(m / size);

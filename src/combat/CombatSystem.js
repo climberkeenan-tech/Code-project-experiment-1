@@ -61,6 +61,16 @@ export class CombatSystem {
     const game = this.game;
     const player = game.player;
 
+    // Shot down in the story: same ship, same hold, back near the fight.
+    const spot = game.story?.comeBack(this._back ??= new THREE.Vector3());
+    if (spot) {
+      player.position.copy(spot.at);
+      player.faceTowards(spot.towards.sub(spot.at));
+      player.respawn();
+      game.events.emit('player:respawned');
+      return;
+    }
+
     // Death economy: the ACTIVE ship, its hold (mined ore) and onboard crew
     // are lost; stored ships and banked credits survive. Legacy salvage
     // counter still takes a tax.

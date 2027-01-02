@@ -73,6 +73,20 @@ export class Story {
     return this.game.cities.sites.filter((s) => s.planet !== home.planet).sort((a, b) => far(a) - far(b))[0] ?? home;
   }
 
+  /** Where a pilot shot down during a story fight returns to, or null. */
+  comeBack(out) {
+    const { game, step } = this;
+    if (!this.airborne) return null;
+    if (step.city) {
+      const towards = game.cities.position(this.site, new THREE.Vector3(), 0, 0, 700);
+      return { at: game.cities.position(this.site, out, 0, 0, 1500).addScaledVector(this.site.x, 2300), towards };
+    }
+    const { planet } = game.universe.playerContext;
+    out.copy(game.player.position);
+    if (planet) { _v.copy(out).sub(planet.group.position); out.copy(_v.setLength(Math.max(_v.length(), planet.radius + 1400))).add(planet.group.position); }
+    return { at: out, towards: _w.copy(out).add(_v.set(0.3, 0.1, -1)).clone() };
+  }
+
   // --- Running ----------------------------------------------------------------
 
   update(dt) {
@@ -91,7 +105,12 @@ export class Story {
       this._open();
       return;
     }
-    if (this.pause > 0) { this.pause -= dt; return; }
+    if (this.pause > 0) {
+      this.pause -= dt;
+      if (this.reset && this.pause < 1.5) { this.reset(); this.reset = null; }
+      if (this.pause <= 0) game.events.emit('story:fail', null);
+      return;
+    }
     const { step } = this;
     const away = this._away(step);
     if (away) {
@@ -177,10 +196,19 @@ export class Story {
   }
 
   _fail(text) {
+    const { game } = this;
     this.hush();
-    this.game.events.emit('city:note', { title: text, sub: 'Back to the last checkpoint' });
+    game.events.emit('story:fail', text);
     this._back();
     this.pause = 2.6;
+    // Behind the black screen: everybody off, and the player a few streets on.
+    this.reset = () => {
+      game.police.standDown();
+      if (game.mode !== 'onfoot' || game.cities.near !== this.site || !this.city?.ready || !game.cityJobs.site) return;
+      if (game.onfoot.driving.car) game.onfoot.driving.leave();
+      const { stand, x, z } = game.cityJobs._kerb(110, 230);
+      this._place(this._streets(), stand.x, stand.z, x, z);
+    };
   }
 
   _pass() {
@@ -519,7 +547,7 @@ export class Story {
     const { police } = this.game;
     return {
       where: 'city', title: 'Lose the Wardens', hint: 'Get out of their sight and stay out of it, or take to the air', busy: true, risky: true, escape: true,
-      begin: () => { police.order(this.site, stars); this.speak(says, { radio: true }); this.mem.actor?.leave(); },
+      begin: () => { police.standDown(); police.order(this.site, stars); this.speak(says, { radio: true }); this.mem.actor?.leave(); },
       tick() { return this.time > 2 && police.stars === 0; },
     };
   }
@@ -677,7 +705,7 @@ export class Story {
           this._smoke(car, 3);
           return step.over > 1.6;
         }
-        car.skill = clamp(0.44 + (40 - d) * 0.0032, 0.24, 0.52);
+        car.skill = clamp(0.41 + (40 - d) * 0.0034, 0.22, 0.5);
         while (step.line.length < car.leg + 6) this._flee(step);
         game.cityJobs._rival(car, step.line, dt, false);
         Object.assign(step.target, { x: car.x, z: car.z });
@@ -782,19 +810,19 @@ export class Story {
   }
 
   /** Ships to shoot down, with friends if there are any. */
-  dogfight(types, title, hint, { city = false, allies = 0, says = [] } = {}) {
+  dogfight(types, title, hint, { city = false, allies = 0, boss = null, ease = 1, says = [] } = {}) {
     const { game } = this;
     const step = {
       where: 'sky', city, title, hint, busy: true, air: true, stays: true,
       begin: () => {
         const { player } = game;
         const centre = new THREE.Vector3();
-        if (city) game.cities.position(this.site, centre, 0, 0, 620);
+        if (city) game.cities.position(this.site, centre, 0, 0, 430);
         else { player.getForward(centre); centre.multiplyScalar(1500).add(player.position); }
         const ctx = game.universe.playerContext;
         // Never inside the planet.
         if (!city && ctx.planet) { _v.copy(centre).sub(ctx.planet.group.position); const r = ctx.planet.radius + Math.max(900, ctx.altitude); if (_v.length() < r) centre.copy(_v.setLength(r)).add(ctx.planet.group.position); }
-        step.foes = game.enemies.spawnSquad(centre, types, city ? 420 : 320, 800);
+        step.foes = game.enemies.spawnSquad(centre, types, city ? 380 : 320, city ? 500 : 800);
         const level = PLAYER_SHIP_BY_ID[player.ships.active]?.level ?? 10;
         for (const e of step.foes) {
           const k = 1 + Math.max(0, level - 10) / 110;
@@ -803,10 +831,18 @@ export class Story {
           e.damageScale = 1 + Math.max(0, level - 10) / 150;
           e.story = true;
         }
+        if (boss) {
+          const [big] = step.foes;
+          big.hull = big.hullMax = Math.round(big.hullMax * ease);
+          big.shield = big.shieldMax = Math.round(big.shieldMax * ease);
+          big.damageScale *= 0.55 + ease * 0.45;
+        }
         if (allies) game.traffic.spawnReinforcements(allies);
         this.speak(says, { radio: true });
       },
       tick: () => {
+        const [big] = step.foes;
+        this.boss = boss && big.alive ? { name: boss, k: (big.hull + big.shield) / (big.hullMax + big.shieldMax) } : null;
         const left = step.foes.filter((e) => e.alive && game.enemies.enemies.includes(e)).length;
         step.hint = left < types.length && left ? `${left} left` : hint;
         return left === 0;

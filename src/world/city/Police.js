@@ -118,6 +118,14 @@ export class Police {
     if (i >= 0) extra.splice(i, 1);
   }
 
+  /** Everyone off the street at once, no questions asked. */
+  standDown() {
+    for (const q of this.squads) q.dispose();
+    this.squads.length = 0;
+    for (const u of [...this.units]) this._remove(u);
+    this.heat = this.fines = this.holding = this.unseen = this._caught = 0;
+  }
+
   _clear() {
     for (const q of this.squads) q.dispose();
     this.squads.length = 0;
@@ -182,7 +190,9 @@ export class Police {
       this._chase(u, dt, this.unseen > 2.5 ? this.last : me);
       if (Math.hypot(u.x - me.x, u.z - me.z, u.h - me.h) < NEAR + me.half) close++;
     }
-    if (close && me.v < 3.2) this.holding += dt * (close > 1 ? 1.5 : 1);
+    // Climbing away counts as moving.
+    const pace = Math.hypot(me.v, me.foot ? 0 : game.onfoot.driving.car?.vy ?? 0);
+    if (close && pace < 3.2) this.holding += dt * (close > 1 ? 1.5 : 1);
     else this.holding = Math.max(0, this.holding - dt * 2);
     if (this.holding > 2.6) this._arrest();
   }

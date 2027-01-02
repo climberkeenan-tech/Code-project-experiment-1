@@ -1191,3 +1191,13 @@
 .fh-say.radio p { font-style: normal; color: #dfe9ee; }
 .scene .trade-fab, .scene .touch-layer { opacity: 0 !important; }
 .scene .touch-layer { transition: opacity 0.3s; }
+.fh-black.on { transition: opacity 0.7s ease 0.1s; }
+.foot-hud.air .fh-say { bottom: calc(150px + var(--safe-b)); }
+
+/* Phones: the button already says what it does, and the map needs the corner. */
+.touch-layer.foot.driving .fire, .touch-layer.foot.driving.can-use .fire { display: none; }
+.in-car .touch .hud-prompt, .touch.in-car .hud-prompt { display: none; }
+.touch .in-city .hud-location { white-space: nowrap; }
+.touch .in-city .hud-location .place, .touch .in-city .hud-location .sub, .touch .in-city .hud-location .contacts { display: none; }
+.touch .in-city .hud-location .credits, .touch .in-city .hud-location .resources { display: inline-block; margin: 0 0 0 10px; }
+.touch .in-city ~ .ch-map, .touch .in-city .ch-map { top: calc(36px + var(--safe-t)); }

@@ -41,8 +41,9 @@ export class FootHud {
       hud.toast(m.chief ? `${m.name ?? 'Raider chief'} is down` : 'Raider down', `+${pay} cr`);
     });
     on('foot:hurt', ({ amount }) => { this.red = Math.min(1, this.red + 0.25 + amount / 30); });
-    on('foot:down', () => this.f.black.classList.add('on'));
-    on('foot:up', () => this.f.black.classList.remove('on'));
+    on('foot:down', () => { this.f.black.firstElementChild.textContent = 'Knocked out'; this.f.black.classList.add('on'); });
+    on('foot:up', () => { if (!(game.story?.pause > 0)) this.f.black.classList.remove('on'); });
+    on('story:fail', (text) => { this.f.black.firstElementChild.textContent = text ?? 'Knocked out'; this.f.black.classList.toggle('on', !!text); });
     on('camp:found', (site) => hud.showBanner(site.name, 'Raider camp', 3));
     on('camp:cleared', (site) => hud.showBanner('Camp cleared', site.held ? '' : 'Their strongbox is yours', 3.2));
     on('camp:looted', ({ reward }) => hud.toast('Strongbox', `+${reward.toLocaleString('en-US')} cr`));
@@ -88,6 +89,7 @@ export class FootHud {
       if (big) { f.boss.firstElementChild.textContent = big.name; f.boss.querySelector('i').style.width = `${v}%`; }
     });
 
+    set('air', !foot, (v) => this.el.classList.toggle('air', v));
     set('cine', !!game.onfoot.cinema, (v) => { this.el.classList.toggle('cine', v); this.hud.el.classList.toggle('cine', v); document.body.classList.toggle('scene', v); });
     set('line', game.story?.now ?? null, (line) => {
       f.say.classList.toggle('on', !!line);

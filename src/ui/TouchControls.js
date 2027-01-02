@@ -12,7 +12,7 @@
  * shown: the class names set in `update` say what the moment allows.
  */
 /** What the round button says for what the prompt offers. */
-const USE_LABELS = { Disembark: 'Exit', Keep: 'Talk', Browse: 'Shop', Hand: 'Give', Recover: 'Take' };
+const USE_LABELS = { Disembark: 'Exit', Keep: 'Talk', Browse: 'Shop', Hand: 'Give', Recover: 'Take', Open: 'Open' };
 
 export class TouchControls {
   /** @param {import('../core/Game.js').Game} game */
@@ -139,10 +139,11 @@ export class TouchControls {
       this._driving = driving;
       layer.querySelector('[data-btn="jump"]').textContent = driving ? 'Lift' : 'Jump';
       layer.classList.toggle('driving', driving);
+      document.body.classList.toggle('in-car', driving);
     }
     const verb = this._prompt.split('— ')[1]?.split(' ')[0];
     show('can-use', verb);
-    const label = USE_LABELS[verb] ?? verb ?? 'Use';
+    const label = verb === 'Get' ? this._prompt.match(/Get (in|out)/)?.[0] ?? 'Get in' : USE_LABELS[verb] ?? verb ?? 'Use';
     if (this._use.textContent !== label) this._use.textContent = label;
     show('in-space', !ctx.inAtmosphere && !ctx.grounded);
     show('can-land', game.landing?.eligible || game.landing?.active);

@@ -160,7 +160,9 @@ export const MISSIONS = [
     brief: 'Carry the beacon away from the city, and end this.',
     steps: [
       (s) => s.launch('Carry the beacon to orbit', 'Away from the city', 1500),
-      (s) => Object.assign(s.dogfight(['cruiser', 'fighter', 'fighter'], 'Destroy the gunship', 'It\'s following the beacon', { allies: 3, says: [['sun', 'It\'s following you. It\'s actually following you!', 2], ['juno', 'We\'re right behind you. Everyone who can fly is right behind you.', 8]] }), { keep: true }),
+      (s) => Object.assign(s.dogfight(['cruiser', 'fighter', 'fighter'], 'Destroy the gunship', 'It\'s following the beacon', { allies: 2, says: [['sun', 'It\'s following you. It\'s actually following you!', 2], ['juno', 'We\'re right behind you. Everyone who can fly is right behind you.', 8]] }), { keep: true }),
+      (s) => s.call([['sun', 'Something is coming out of the dark. It\'s big. It\'s very big.'], ['mara', 'That\'s the one that sent the others. Finish it, and they all go home.']]),
+      (s) => Object.assign(s.dogfight(['redcarrier', 'fighter', 'scout'], 'Bring down the flagship', 'Keep moving. Its missiles can\'t turn with you', { boss: 'The Harrower', ease: 0.75, allies: 6, says: [['juno', 'All wings: everything you\'ve got, on that thing, NOW!', 3], ['mara', 'Half the city is up here with you. Don\'t you dare lose.', 16]] }), { keep: true }),
       (s) => s.say([['sun', 'The signal\'s gone. They\'re turning back.'], ['mara', 'Look down, pilot. The whole city\'s got its lights on.'], ['mara', 'Come home. Drinks are on me. Once. Don\'t get used to it.']]),
     ],
   },

@@ -268,7 +268,7 @@ export class TargetOverlay {
     const cam = game.engine.camera;
     const streets = game.mode === 'onfoot' && game.cities?.near?.city?.ready && Math.hypot(game.cities.near.city.me.x, game.cities.near.city.me.z) < 520;
     for (const site of streets ? [] : game.camps?.sites ?? []) {
-      if (!(site.away < 1400) || site.away < 60 || (site.camp && !site.gang?.left) || game.mode !== 'onfoot') continue;
+      if (!(site.away < 1400) || site.away < 60 || site.held || (site.camp && !site.gang?.left) || game.mode !== 'onfoot') continue;
       const p = this._screen(game.camps.position(site, this._toObj, 16), cam);
       if (!p.onScreen) continue;
       const style = `rgba(255, 120, 92, ${site.away < 1100 ? 0.9 : 0.9 * (1400 - site.away) / 300})`;
